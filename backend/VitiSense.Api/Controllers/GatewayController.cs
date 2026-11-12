@@ -1,0 +1,218 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using VitiSense.Api.Data;
+using VitiSense.Api.DTOs;
+using VitiSense.Api.Models;
+
+namespace VitiSense.Api.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class GatewayController : ControllerBase
+{
+    private readonly VitiSenseDbContext _context;
+    private readonly ILogger<GatewayController> _logger;
+
+    public GatewayController(VitiSenseDbContext context, ILogger<GatewayController> logger)
+    {
+        _context = context;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Recibe el JSON desempaquetado de la trama binaria de múltiples nodos hijos agregados en un slot ESP-NOW.
+    /// </summary>
+    [HttpPost("ingesta-paquete")]
+    public async Task<IActionResult> IngestaPaquete([FromBody] IngestaPaqueteDto paquete)
+    {
+        if (paquete == null || paquete.Tramas == null || paquete.Tramas.Count == 0)
+        {
+            return BadRequest(new { mensaje = "El paquete de telemetría no contiene tramas válidas." });
+        }
+
+        var nodos = await _context.Nodos.ToListAsync();
+        var nodoMap = nodos.ToDictionary(n => n.CodigoNodo.ToUpperInvariant(), n => n);
+
+        var lecturasNuevas = new List<LecturaTelemetria>();
+        var alertasNuevas = new List<AlertaPerimetral>();
+
+        foreach (var trama in paquete.Tramas)
+        {
+            var codigo = trama.CodigoNodo.Trim().ToUpperInvariant();
+            if (!nodoMap.TryGetValue(codigo, out var nodo))
+            {
+                _logger.LogWarning("Trama descartada para nodo no registrado: {Codigo}", trama.CodigoNodo);
+                continue;
+            }
+
+            // Actualizar estado del nodo con la trama viva
+            nodo.PorcentajeBateria = Math.Clamp(trama.PorcentajeBateria, 0, 100);
+            nodo.RssiDbm = trama.RssiDbm;
+            nodo.Estado = "Activo";
+
+            var lectura = new LecturaTelemetria
+            {
+                NodoId = nodo.Id,
+                FechaHoraUtc = paquete.TimestampUtc != default ? paquete.TimestampUtc : DateTime.UtcNow,
+                TemperaturaSueloC = trama.TemperaturaSueloC,
+                HumedadSueloPct = trama.HumedadSueloPct,
+                TemperaturaAmbienteC = trama.TemperaturaAmbienteC,
+                HumedadAmbientePct = trama.HumedadAmbientePct,
+                GasHumoPpm = trama.GasHumoPpm,
+                VoltajeBateria = trama.VoltajeBateria,
+                FlagsEstado = trama.FlagsEstado
+            };
+            lecturasNuevas.Add(lectura);
+
+            // Reglas de alerta perimetral / agronómica:
+            // 1. Alerta de Batería Crítica
+            if (nodo.PorcentajeBateria <= 15)
+            {
+                var msgId = $"BAT-{nodo.CodigoNodo}-{DateTime.UtcNow:yyyyMMddHH}";
+                if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
+                {
+                    alertasNuevas.Add(new AlertaPerimetral
+                    {
+                        NodoOrigenId = nodo.Id,
+                        TipoAlerta = "BateriaCritica",
+                        ValorDetectado = nodo.PorcentajeBateria,
+                        MensajeIdUnico = msgId,
+                        FechaHoraUtc = DateTime.UtcNow
+                    });
+                }
+            }
+
+            // 2. Alerta de Humo MQ-2
+            if (nodo.TieneSensorHumoMq2 && trama.GasHumoPpm >= 120.0)
+            {
+                nodo.Estado = "AlertaIncendio";
+                var msgId = $"MQ2-{nodo.CodigoNodo}-{DateTime.UtcNow:yyyyMMddHHmm}";
+                if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
+                {
+                    alertasNuevas.Add(new AlertaPerimetral
+                    {
+                        NodoOrigenId = nodo.Id,
+                        TipoAlerta = "IncendioFlooding",
+                        ValorDetectado = trama.GasHumoPpm,
+                        MensajeIdUnico = msgId,
+                        FechaHoraUtc = DateTime.UtcNow
+                    });
+                }
+            }
+
+            // 3. Estrés hídrico severo
+            if (trama.HumedadSueloPct > 0 && trama.HumedadSueloPct < 25.0)
+            {
+                var msgId = $"HIDRICO-{nodo.CodigoNodo}-{DateTime.UtcNow:yyyyMMdd}";
+                if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
+                {
+                    alertasNuevas.Add(new AlertaPerimetral
+                    {
+                        NodoOrigenId = nodo.Id,
+                        TipoAlerta = "EstresHidricoSevero",
+                        ValorDetectado = trama.HumedadSueloPct,
+                        MensajeIdUnico = msgId,
+                        FechaHoraUtc = DateTime.UtcNow
+                    });
+                }
+            }
+        }
+
+        if (lecturasNuevas.Count > 0)
+        {
+            await _context.Lecturas.AddRangeAsync(lecturasNuevas);
+        }
+
+        if (alertasNuevas.Count > 0)
+        {
+            await _context.Alertas.AddRangeAsync(alertasNuevas);
+        }
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            mensaje = "Paquete procesado correctamente por el Gateway.",
+            gatewayId = paquete.GatewayId,
+            slotId = paquete.SlotId,
+            tramasProcesadas = lecturasNuevas.Count,
+            alertasDisparadas = alertasNuevas.Count,
+            alertas = alertasNuevas.Select(a => new { a.TipoAlerta, a.ValorDetectado, a.MensajeIdUnico })
+        });
+    }
+
+    /// <summary>
+    /// Endpoint prioritario fuera de ciclo (flooding out-of-cycle) para alertas críticas inmediatas de MQ-2.
+    /// Valida MensajeIdUnico para deduplicar ráfagas de retransmisión.
+    /// </summary>
+    [HttpPost("alerta-flooding")]
+    public async Task<IActionResult> AlertaFlooding([FromBody] AlertaFloodingDto alertaDto)
+    {
+        if (string.IsNullOrWhiteSpace(alertaDto.MensajeIdUnico))
+        {
+            return BadRequest(new { mensaje = "El campo MensajeIdUnico es obligatorio para deduplicar flooding." });
+        }
+
+        // Deduplicación en O(1) vía índice único
+        var existe = await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == alertaDto.MensajeIdUnico);
+        if (existe)
+        {
+            _logger.LogInformation("Mensaje flooding deduplicado (ignorado): {MsgId}", alertaDto.MensajeIdUnico);
+            return Ok(new
+            {
+                deduplicado = true,
+                mensaje = "Alerta flooding ya registrada previamente. Ráfaga ignorada con éxito.",
+                mensajeIdUnico = alertaDto.MensajeIdUnico
+            });
+        }
+
+        var nodo = await _context.Nodos.FirstOrDefaultAsync(n => n.CodigoNodo.ToUpper() == alertaDto.CodigoNodo.Trim().ToUpper());
+        if (nodo == null)
+        {
+            return NotFound(new { mensaje = $"Nodo {alertaDto.CodigoNodo} no encontrado." });
+        }
+
+        nodo.Estado = "AlertaIncendio";
+
+        var alerta = new AlertaPerimetral
+        {
+            NodoOrigenId = nodo.Id,
+            FechaHoraUtc = alertaDto.FechaHoraUtc ?? DateTime.UtcNow,
+            TipoAlerta = string.IsNullOrWhiteSpace(alertaDto.TipoAlerta) ? "IncendioFlooding" : alertaDto.TipoAlerta,
+            ValorDetectado = alertaDto.ValorDetectado,
+            MensajeIdUnico = alertaDto.MensajeIdUnico,
+            Atendida = false
+        };
+
+        await _context.Alertas.AddAsync(alerta);
+
+        // Guardar lectura inmediata de telemetría fuera de ciclo
+        var lecturaInmediata = new LecturaTelemetria
+        {
+            NodoId = nodo.Id,
+            FechaHoraUtc = alerta.FechaHoraUtc,
+            TemperaturaAmbienteC = alertaDto.TemperaturaAmbienteC ?? 45.0,
+            GasHumoPpm = alertaDto.GasHumoPpm ?? alertaDto.ValorDetectado,
+            TemperaturaSueloC = 22.0,
+            HumedadSueloPct = 30.0,
+            HumedadAmbientePct = 20.0,
+            VoltajeBateria = 3.8,
+            FlagsEstado = 0b00001000 // Flag de alerta MQ-2
+        };
+        await _context.Lecturas.AddAsync(lecturaInmediata);
+
+        await _context.SaveChangesAsync();
+
+        return StatusCode(201, new
+        {
+            deduplicado = false,
+            mensaje = "¡ALERTA PERIMETRAL DISPARADA! Estado de nodo actualizado a AlertaIncendio.",
+            alertaId = alerta.Id,
+            nodo = nodo.CodigoNodo,
+            tipo = alerta.TipoAlerta,
+            valor = alerta.ValorDetectado,
+            mensajeIdUnico = alerta.MensajeIdUnico,
+            fechaHoraUtc = alerta.FechaHoraUtc
+        });
+    }
+}
