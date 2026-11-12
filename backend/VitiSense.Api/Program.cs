@@ -4,7 +4,12 @@ using Npgsql;
 using System.Text.Json.Serialization;
 using VitiSense.Api.Data;
 
-var builder = WebApplication.CreateBuilder(args);
+var options = new WebApplicationOptions
+{
+    Args = args,
+    WebRootPath = "public"
+};
+var builder = WebApplication.CreateBuilder(options);
 
 // 1. Configuración de Controladores y Serialización JSON
 builder.Services.AddControllers()
