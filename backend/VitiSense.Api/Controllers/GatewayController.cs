@@ -20,6 +20,34 @@ public class GatewayController : ControllerBase
     }
 
     /// <summary>
+    /// Log de los últimos paquetes recibidos por el Gateway (lecturas más recientes con código de nodo).
+    /// </summary>
+    [HttpGet("log-paquetes")]
+    public async Task<IActionResult> LogPaquetes([FromQuery] int limite = 40)
+    {
+        var log = await _context.Lecturas
+            .AsNoTracking()
+            .OrderByDescending(l => l.FechaHoraUtc)
+            .ThenByDescending(l => l.Id)
+            .Take(Math.Clamp(limite, 1, 200))
+            .Select(l => new
+            {
+                l.Id,
+                CodigoNodo = l.Nodo != null ? l.Nodo.CodigoNodo : "",
+                NivelCascada = l.Nodo != null ? l.Nodo.NivelCascada : 0,
+                l.FechaHoraUtc,
+                l.TemperaturaSueloC,
+                l.HumedadSueloPct,
+                l.GasHumoPpm,
+                l.VoltajeBateria,
+                l.FlagsEstado
+            })
+            .ToListAsync();
+
+        return Ok(log);
+    }
+
+    /// <summary>
     /// Recibe el JSON desempaquetado de la trama binaria de múltiples nodos hijos agregados en un slot ESP-NOW.
     /// </summary>
     [HttpPost("ingesta-paquete")]

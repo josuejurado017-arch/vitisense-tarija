@@ -1,0 +1,597 @@
+<!-- CENTRO DE COMANDO SUPERIOR -->
+<header class="tactical-topbar">
+  <div class="brand-cluster">
+    <div class="brand-logo">
+      <span class="icon-pulse"></span>
+      <span class="brand-name">VITISENSE</span>
+      <span class="brand-sub">TARIJA</span>
+    </div>
+    <span class="badge-status" [class.alert]="store.alertas().length > 0">
+      {{ store.alertas().length > 0 ? store.alertas().length + ' ALERTA(S) ACTIVA(S)' : 'RED ESP-NOW EN LÍNEA' }}
+    </span>
+  </div>
+
+  <!-- Cintas de Telemetría Global -->
+  <div class="kpi-ribbon" *ngIf="store.kpis(); let k">
+    <div class="kpi-item" title="Gateway Central GW-01 en Tolomosa">
+      <span class="kpi-label">GATEWAY</span>
+      <span class="kpi-val cyan">GW-01 OK</span>
+    </div>
+    <div class="kpi-item" title="Nodos activos en la red en cascada">
+      <span class="kpi-label">NODOS</span>
+      <span class="kpi-val">{{ k.nodosActivos }} / {{ k.totalNodos }}</span>
+    </div>
+    <div class="kpi-item" title="Batería media (Litio 18650 + Solar)">
+      <span class="kpi-label">BATERÍA</span>
+      <span class="kpi-val" [class.warn]="k.bateriaPromedioPct < 40">{{ k.bateriaPromedioPct }}%</span>
+    </div>
+    <div class="kpi-item" title="Potencia media de señal RF en el viñedo">
+      <span class="kpi-label">RSSI MEDIO</span>
+      <span class="kpi-val">{{ k.rssiPromedioDbm }} dBm</span>
+    </div>
+    <div class="kpi-item" title="Humedad promedio del suelo en Tolomosa/Uriondo">
+      <span class="kpi-label">HUM. SUELO</span>
+      <span class="kpi-val cyan">{{ k.humedadSueloPromedioPct }}%</span>
+    </div>
+    <div class="kpi-item" title="Insumos bajo el umbral de reposición">
+      <span class="kpi-label">STOCK CRÍTICO</span>
+      <span class="kpi-val" [class.warn]="k.insumosBajoStockMinimo > 0">{{ k.insumosBajoStockMinimo }}</span>
+    </div>
+  </div>
+
+  <!-- Selector de Capas Térmicas IDW -->
+  <div class="layer-selector">
+    <button
+      class="btn-layer"
+      [class.active]="store.capa() === 'humedad'"
+      (click)="cambiarCapa('humedad')">
+      HUMEDAD
+    </button>
+    <button
+      class="btn-layer"
+      [class.active]="store.capa() === 'temperatura'"
+      (click)="cambiarCapa('temperatura')">
+      TEMP. RADICULAR
+    </button>
+    <button
+      class="btn-layer"
+      [class.active]="store.capa() === 'riesgo'"
+      (click)="cambiarCapa('riesgo')">
+      RIESGO MQ-2
+    </button>
+  </div>
+
+  <!-- Pestañas de Navegación Táctica -->
+  <nav class="tactical-nav">
+    <button class="nav-btn" [class.active]="store.vista() === 'red'" (click)="alternarVista('red')">
+      RED & CASCADA
+    </button>
+    <button class="nav-btn" [class.active]="store.vista() === 'labores'" (click)="alternarVista('labores')">
+      LABORES & RIEGO
+    </button>
+    <button class="nav-btn" [class.active]="store.vista() === 'inventario'" (click)="alternarVista('inventario')">
+      INVENTARIO
+    </button>
+    <button class="nav-btn" [class.active]="store.vista() === 'lotes'" (click)="alternarVista('lotes')">
+      LOTES & BRIX
+    </button>
+    <button class="nav-btn btn-view" title="Restablecer cámara panorámica" (click)="centrarVistaGeneral()">
+      ↺ VISTA 3D
+    </button>
+  </nav>
+</header>
+
+<!-- LEYENDA TÁCTICA FLOTANTE (Inferior Izquierda) -->
+<aside class="tactical-legend glass-panel">
+  <div class="legend-header">
+    <span class="legend-title">{{ leyendaActual().titulo }}</span>
+    <span class="legend-sub">INTERPOLACIÓN IDW</span>
+  </div>
+  <div class="legend-bar" [style.background]="leyendaActual().gradiente"></div>
+  <div class="legend-scale">
+    <span>{{ leyendaActual().min }}</span>
+    <span>{{ leyendaActual().max }}</span>
+  </div>
+</aside>
+
+<!-- TARJETA FLOTANTE DE TELEMETRÍA DE NODO SELECCIONADO (Derecha) -->
+<aside class="telemetry-card glass-panel" *ngIf="store.nodoSeleccionado(); let n">
+  <div class="panel-header">
+    <div class="header-titles">
+      <div class="node-badge-row">
+        <span class="node-id">{{ n.codigoNodo }}</span>
+        <span class="node-level">NIVEL {{ n.nivelCascada }}</span>
+        <span class="node-mq2" *ngIf="n.tieneSensorHumoMq2">MQ-2 PERÍMETRO</span>
+        <span class="node-state" [class.state-alerta]="n.estado === 'AlertaIncendio'">{{ n.estado }}</span>
+      </div>
+      <p class="node-parent">
+        PADRE: <strong class="cyan">{{ n.nodoPadreCodigo || 'GW-01' }}</strong>
+        <span *ngIf="n.nodoPadreRespaldoCodigo"> | RESPALDO: {{ n.nodoPadreRespaldoCodigo }}</span>
+      </p>
+    </div>
+    <button class="btn-close" (click)="cerrarModalNodo()">✕</button>
+  </div>
+
+  <!-- Sensores en Vivo -->
+  <div class="sensor-grid" *ngIf="n.ultimaLectura; let l">
+    <div class="sensor-box">
+      <span class="sensor-label">HUMEDAD SUELO</span>
+      <span class="sensor-value cyan">{{ l.humedadSueloPct.toFixed(1) }}%</span>
+      <span class="sensor-chip">Capacitivo ADC1</span>
+    </div>
+    <div class="sensor-box">
+      <span class="sensor-label">TEMP. SUELO</span>
+      <span class="sensor-value">{{ l.temperaturaSueloC.toFixed(1) }}°C</span>
+      <span class="sensor-chip">DS18B20</span>
+    </div>
+    <div class="sensor-box">
+      <span class="sensor-label">TEMP. AMBIENTE</span>
+      <span class="sensor-value">{{ l.temperaturaAmbienteC.toFixed(1) }}°C</span>
+      <span class="sensor-chip">Microclima</span>
+    </div>
+    <div class="sensor-box">
+      <span class="sensor-label">HUM. AMBIENTE</span>
+      <span class="sensor-value">{{ l.humedadAmbientePct.toFixed(0) }}%</span>
+      <span class="sensor-chip">Humedad Relativa</span>
+    </div>
+    <div class="sensor-box" *ngIf="n.tieneSensorHumoMq2">
+      <span class="sensor-label">GAS / HUMO MQ-2</span>
+      <span class="sensor-value" [class.red]="l.gasHumoPpm > 120">{{ l.gasHumoPpm.toFixed(0) }} ppm</span>
+      <span class="sensor-chip" [class.chip-alert]="l.gasHumoPpm > 120">Alerta Temprana</span>
+    </div>
+    <div class="sensor-box">
+      <span class="sensor-label">BATERÍA 18650</span>
+      <span class="sensor-value">{{ l.voltajeBateria.toFixed(2) }}V</span>
+      <span class="sensor-chip">{{ n.porcentajeBateria }}% Carga Solar</span>
+    </div>
+  </div>
+
+  <!-- Trama Binaria ESP32 (~12 Bytes) en Hexadecimal -->
+  <div class="binary-frame-section" *ngIf="tramaNodoSeleccionado(); let campos">
+    <div class="binary-header">
+      <span>TRAMA BINARIA ESP32 (12 BYTES)</span>
+      <span class="binary-spec">ESP-NOW SLOTTED TDMA</span>
+    </div>
+    <div class="binary-chips">
+      <div class="byte-chip" *ngFor="let c of campos" [ngClass]="c.clase">
+        <span class="chip-label">{{ c.etiqueta }}</span>
+        <span class="chip-hex">{{ c.bytes.join(' ') }}</span>
+        <span class="chip-val">{{ c.valor }}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel-footer">
+    <button class="btn-action-small" (click)="dispararIncendio(n.codigoNodo)" *ngIf="n.tieneSensorHumoMq2">
+      🔥 TEST ALERTA PERIMETRAL
+    </button>
+  </div>
+</aside>
+
+<!-- TARJETA FLOTANTE DE PARCELA SELECCIONADA -->
+<aside class="parcel-card glass-panel" *ngIf="store.parcelaSeleccionada(); let p">
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">PARCELA VITIVINÍCOLA</span>
+      <h3>{{ p.nombre }}</h3>
+      <p class="sub-variety">Variedad: <strong class="cyan">{{ p.variedadUva }}</strong> • {{ p.hectareas }} Hectáreas</p>
+    </div>
+    <button class="btn-close" (click)="store.cerrarSeleccion()">✕</button>
+  </div>
+  <div class="parcel-kpis">
+    <div class="pkpi">
+      <span class="plabel">UMBRAL CRÍTICO</span>
+      <span class="pval">{{ p.umbralHumedadMinPct }}%</span>
+    </div>
+    <div class="pkpi">
+      <span class="plabel">ESTADO RADICULAR</span>
+      <span class="pval cyan">ÓPTIMO</span>
+    </div>
+  </div>
+</aside>
+
+<!-- ======================================================== -->
+<!-- MODAL / PANEL DE VISTA ACTIVA DEL CENTRO DE COMANDO     -->
+<!-- ======================================================== -->
+
+<!-- 1. MONITOR DE RED & CASCADA ESP-NOW -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'red'">
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">TOPOLOGÍA EN MALLA DIRIGIDA</span>
+      <h2>Monitor de Red & Cascada ESP-NOW</h2>
+      <p class="subtext">Sincronización secuencial por slots temporales en el Valle Central de Tarija.</p>
+    </div>
+    <button class="btn-close" (click)="alternarVista('red')">✕</button>
+  </div>
+
+  <!-- Botones de Acción de Simulación -->
+  <div class="sim-actions-bar">
+    <button
+      class="btn-primary-action"
+      [disabled]="store.simulando()"
+      (click)="simularCiclo()">
+      <span class="icon" [class.spin]="store.simulando()">⚡</span>
+      {{ store.simulando() ? 'SINCRONIZANDO SLOTS 1 A 4...' : 'SIMULAR CICLO CASCADA (SLOTS 1-4)' }}
+    </button>
+
+    <button
+      class="btn-danger-action"
+      (click)="dispararIncendio('V-10')">
+      🔥 DISPARAR ALERTA INCENDIO (MQ-2 EN V-10)
+    </button>
+  </div>
+
+  <!-- Árbol de Niveles de la Cascada -->
+  <div class="cascade-tree-section">
+    <div class="tree-level" *ngFor="let lvl of store.niveles()">
+      <div class="level-header">
+        <span class="lvl-title">NIVEL {{ lvl.nivel }}</span>
+        <span class="lvl-desc">
+          {{ lvl.nivel === 0 ? 'Gateway Puente IP' : (lvl.nivel === 1 ? 'Repetidores de Primer Salto' : (lvl.nivel === 2 ? 'Intermedios' : 'Hojas & Perímetro')) }}
+        </span>
+      </div>
+      <div class="nodes-row">
+        <div
+          class="node-pill"
+          *ngFor="let n of lvl.nodos"
+          [class.pill-selected]="store.nodoSeleccionadoId() === n.id"
+          [class.pill-alert]="n.estado === 'AlertaIncendio'"
+          (click)="store.seleccionarNodo(n.id)">
+          <span class="pill-id">{{ n.codigoNodo }}</span>
+          <span class="pill-bat">{{ n.porcentajeBateria }}%</span>
+          <span class="pill-mq2" *ngIf="n.tieneSensorHumoMq2">MQ-2</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alertas Activas en Curso -->
+  <div class="alerts-section" *ngIf="store.alertas().length > 0">
+    <div class="sub-header">
+      <span>ALERTAS PERIMETRALES ACTIVAS (DEDUPLICACIÓN POR MENSAJE_ID)</span>
+      <span class="count-badge">{{ store.alertas().length }}</span>
+    </div>
+    <div class="alert-list">
+      <div class="alert-item" *ngFor="let a of store.alertas()">
+        <div class="alert-info">
+          <span class="alert-type">{{ a.tipoAlerta }}</span>
+          <span class="alert-node">Nodo {{ a.nodoCodigo }}</span>
+          <span class="alert-msg-id">{{ a.mensajeIdUnico }}</span>
+        </div>
+        <div class="alert-actions">
+          <span class="alert-val">{{ a.valorDetectado }} ppm</span>
+          <button class="btn-resolve" (click)="store.atenderAlerta(a)">ATENDER</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Log de Paquetes Recibidos por el Gateway -->
+  <div class="gateway-log-section">
+    <div class="sub-header">
+      <span>LOG DE TRAMAS RECIBIDAS POR GATEWAY GW-01 (~12 BYTES / NODO)</span>
+      <span>ÚLTIMAS TRANSMISIONES</span>
+    </div>
+    <div class="log-table-container">
+      <table class="tactical-table">
+        <thead>
+          <tr>
+            <th>HORA</th>
+            <th>NODO</th>
+            <th>NIVEL</th>
+            <th>T. SUELO</th>
+            <th>H. SUELO</th>
+            <th>MQ-2</th>
+            <th>BATERÍA</th>
+            <th>FLAGS</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let p of store.logPaquetes().slice(0, 8)">
+            <td class="font-mono">{{ formatearFecha(p.fechaHoraUtc) }}</td>
+            <td class="font-mono cyan">{{ p.codigoNodo }}</td>
+            <td>Nivel {{ p.nivelCascada }}</td>
+            <td>{{ p.temperaturaSueloC.toFixed(1) }}°C</td>
+            <td class="cyan">{{ p.humedadSueloPct.toFixed(1) }}%</td>
+            <td [class.red]="p.gasHumoPpm > 100">{{ p.gasHumoPpm.toFixed(0) }} ppm</td>
+            <td>{{ p.voltajeBateria.toFixed(2) }}V</td>
+            <td class="font-mono">0x{{ p.flagsEstado.toString(16).padStart(2, '0') }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 2. CONTROL DE LABORES & RIEGO -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'labores'">
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">GESTIÓN AGRONÓMICA</span>
+      <h2>Control de Labores & Balance de Riego</h2>
+      <p class="subtext">Recomendaciones hídricas y bitácora con descuento automático de inventario.</p>
+    </div>
+    <button class="btn-close" (click)="alternarVista('labores')">✕</button>
+  </div>
+
+  <!-- Tarjetas de Recomendación de Riego por Parcela -->
+  <div class="irrigation-grid">
+    <div class="irrigation-card" *ngFor="let hp of store.humedadParcelas()" [class.risk]="hp.enRiesgo">
+      <div class="ic-header">
+        <span class="ic-name">{{ hp.parcela.nombre }}</span>
+        <span class="ic-variety">{{ hp.parcela.variedadUva }} ({{ hp.parcela.hectareas }} ha)</span>
+      </div>
+      <div class="ic-metrics">
+        <div>
+          <span class="lbl">HUMEDAD ACTUAL</span>
+          <span class="val cyan">{{ hp.humedadPct !== null ? hp.humedadPct.toFixed(1) + '%' : 'S/D' }}</span>
+        </div>
+        <div>
+          <span class="lbl">UMBRAL MÍNIMO</span>
+          <span class="val">{{ hp.parcela.umbralHumedadMinPct }}%</span>
+        </div>
+        <div>
+          <span class="lbl">DÉFICIT</span>
+          <span class="val" [class.red]="hp.deficitPct > 0">{{ hp.deficitPct.toFixed(1) }}%</span>
+        </div>
+      </div>
+      <div class="ic-recommendation">
+        <span class="rec-title">{{ hp.enRiesgo ? 'RECOMENDACIÓN: RIEGO REQUERIDO' : 'ESTADO HÍDRICO SALUDABLE' }}</span>
+        <span class="rec-details" *ngIf="hp.enRiesgo">
+          Aplicar <strong>{{ hp.volumenM3.toFixed(0) }} m³</strong> vía goteo autocompensante (~{{ hp.horasGoteo.toFixed(1) }} horas a 8 m³/h·ha).
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Formulario de Registro Rápido de Labor -->
+  <div class="labor-form-section">
+    <div class="sub-header">
+      <span>REGISTRO RÁPIDO DE LABOR DE CAMPO (DESCUENTO AUTOMÁTICO DE STOCK)</span>
+    </div>
+    <form class="tactical-form" (ngSubmit)="registrarLabor()">
+      <div class="form-row">
+        <div class="form-group">
+          <label>PARCELA</label>
+          <select [(ngModel)]="nuevaLaborParcelaId" name="parcelaId" required>
+            <option *ngFor="let p of store.parcelas()" [value]="p.id">{{ p.nombre }} ({{ p.variedadUva }})</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>OPERARIO RESPONSABLE</label>
+          <select [(ngModel)]="nuevaLaborOperarioId" name="operarioId" required>
+            <option *ngFor="let o of store.operarios()" [value]="o.id">{{ o.nombre }} ({{ o.cargo }})</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>TIPO DE LABOR</label>
+          <select [(ngModel)]="nuevaLaborTipo" name="tipoLabor">
+            <option value="Riego por Goteo">Riego por Goteo</option>
+            <option value="Fertirriego">Fertirriego</option>
+            <option value="Control Fitosanitario">Control Fitosanitario</option>
+            <option value="Mantenimiento Nodos">Mantenimiento Nodos</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>HORAS</label>
+          <input type="number" step="0.5" [(ngModel)]="nuevaLaborHoras" name="horas" required />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>INSUMO AGRÍCOLA (OPCIONAL)</label>
+          <select [(ngModel)]="nuevaLaborInsumoId" name="insumoId">
+            <option [ngValue]="null">Ninguno / Solo mano de obra</option>
+            <option *ngFor="let i of store.insumos()" [value]="i.id">
+              {{ i.nombre }} (Disp: {{ i.stockActual }} {{ i.unidad }})
+            </option>
+          </select>
+        </div>
+        <div class="form-group" *ngIf="nuevaLaborInsumoId">
+          <label>CANTIDAD UTILIZADA ({{ insumoSeleccionadoStock()?.unidad || 'U' }})</label>
+          <input type="number" step="1" [(ngModel)]="nuevaLaborCantidad" name="cantidadUsada" />
+        </div>
+        <div class="form-group cost-preview" *ngIf="nuevaLaborInsumoId">
+          <label>COSTO TOTAL ESTIMADO</label>
+          <span class="cost-val">Bs. {{ costoLaborEstimadoBob().toFixed(2) }}</span>
+        </div>
+        <div class="form-group submit-group">
+          <button type="submit" class="btn-submit">REGISTRAR LABOR</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Historial Reciente de Labores -->
+  <div class="labor-history-section">
+    <div class="sub-header">
+      <span>HISTORIAL DE LABORES REGISTRADAS</span>
+    </div>
+    <table class="tactical-table">
+      <thead>
+        <tr>
+          <th>FECHA</th>
+          <th>PARCELA</th>
+          <th>OPERARIO</th>
+          <th>LABOR</th>
+          <th>INSUMO USADO</th>
+          <th>COSTO TOTAL</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let l of store.labores().slice(0, 6)">
+          <td class="font-mono">{{ formatearFecha(l.fechaUtc) }}</td>
+          <td>{{ l.parcelaNombre }}</td>
+          <td>{{ l.operarioNombre }} ({{ l.operarioCargo }})</td>
+          <td class="cyan">{{ l.tipoLabor }}</td>
+          <td>{{ l.insumoNombre ? l.cantidadUsada + ' ' + l.insumoUnidad + ' de ' + l.insumoNombre : 'N/A' }}</td>
+          <td class="font-mono">Bs. {{ l.costoTotalBob.toFixed(2) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 3. INVENTARIO AGRÍCOLA -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'inventario'">
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">CONTROL DE ALMACÉN</span>
+      <h2>Inventario Agrícola & Insumos</h2>
+      <p class="subtext">Valorización en Bolivianos (BOB) y control de stock mínimo para operaciones en Tarija.</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn-primary-action" (click)="abrirModalInsumo()">+ REGISTRAR INSUMO</button>
+      <button class="btn-close" (click)="alternarVista('inventario')">✕</button>
+    </div>
+  </div>
+
+  <div class="inventory-summary-bar">
+    <div class="inv-kpi">
+      <span class="lbl">TOTAL INSUMOS</span>
+      <span class="val">{{ store.insumos().length }}</span>
+    </div>
+    <div class="inv-kpi">
+      <span class="lbl">STOCK CRÍTICO</span>
+      <span class="val" [class.red]="store.insumosCriticos().length > 0">{{ store.insumosCriticos().length }}</span>
+    </div>
+    <div class="inv-kpi">
+      <span class="lbl">VALORIZACIÓN TOTAL</span>
+      <span class="val cyan font-mono">Bs. {{ store.valorInventarioBob().toLocaleString('es-BO', { minimumFractionDigits: 2 }) }}</span>
+    </div>
+  </div>
+
+  <!-- Cards de Insumos -->
+  <div class="insumos-grid">
+    <div class="insumo-card" *ngFor="let i of store.insumos()" [class.insumo-low]="i.stockActual <= i.stockMinimo">
+      <div class="insumo-header">
+        <span class="insumo-category">{{ i.categoria }}</span>
+        <span class="insumo-alert" *ngIf="i.stockActual <= i.stockMinimo">STOCK CRÍTICO</span>
+      </div>
+      <h4 class="insumo-name">{{ i.nombre }}</h4>
+      <div class="insumo-numbers">
+        <div>
+          <span class="sub">STOCK ACTUAL</span>
+          <span class="amount">{{ i.stockActual }} {{ i.unidad }}</span>
+        </div>
+        <div>
+          <span class="sub">STOCK MÍNIMO</span>
+          <span class="amount">{{ i.stockMinimo }} {{ i.unidad }}</span>
+        </div>
+        <div>
+          <span class="sub">COSTO UNITARIO</span>
+          <span class="amount font-mono">Bs. {{ i.costoUnitarioBob.toFixed(2) }}</span>
+        </div>
+      </div>
+      <div class="insumo-bar">
+        <div class="bar-fill" [style.width.%]="Math.min(100, (i.stockActual / (i.stockMinimo * 2.5)) * 100)"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MODAL PARA CREAR INSUMO -->
+<div class="modal-backdrop" *ngIf="mostrarModalInsumo()">
+  <div class="modal-card glass-panel">
+    <div class="panel-header">
+      <h3>Registrar Nuevo Insumo Agrícola</h3>
+      <button class="btn-close" (click)="mostrarModalInsumo.set(false)">✕</button>
+    </div>
+    <form class="tactical-form" (ngSubmit)="guardarNuevoInsumo()">
+      <div class="form-group">
+        <label>NOMBRE DEL INSUMO</label>
+        <input type="text" [(ngModel)]="nuevoInsumoNombre" name="nNombre" placeholder="ej. Sulfato de Magnesio" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>CATEGORÍA</label>
+          <select [(ngModel)]="nuevoInsumoCategoria" name="nCat">
+            <option value="Fertilizante">Fertilizante</option>
+            <option value="Fitosanitario">Fitosanitario</option>
+            <option value="RepuestoRiego">Repuesto Riego</option>
+            <option value="Combustible">Combustible</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>UNIDAD</label>
+          <input type="text" [(ngModel)]="nuevoInsumoUnidad" name="nUni" placeholder="Kg, L, m" required />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>STOCK INICIAL</label>
+          <input type="number" [(ngModel)]="nuevoInsumoStock" name="nStock" required />
+        </div>
+        <div class="form-group">
+          <label>STOCK MÍNIMO</label>
+          <input type="number" [(ngModel)]="nuevoInsumoMinimo" name="nMin" required />
+        </div>
+        <div class="form-group">
+          <label>COSTO UNITARIO (BS.)</label>
+          <input type="number" step="0.1" [(ngModel)]="nuevoInsumoCosto" name="nCosto" required />
+        </div>
+      </div>
+      <div class="modal-buttons">
+        <button type="button" class="btn-cancel" (click)="mostrarModalInsumo.set(false)">CANCELAR</button>
+        <button type="submit" class="btn-submit">GUARDAR INSUMO</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 4. TRAZABILIDAD & LOTES DE COSECHA -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'lotes'">
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">CONTROL ENOLÓGICO</span>
+      <h2>Trazabilidad & Lotes de Cosecha</h2>
+      <p class="subtext">Seguimiento de maduración, Grados Brix (°Bx) y proyección de cosecha en Tarija.</p>
+    </div>
+    <button class="btn-close" (click)="alternarVista('lotes')">✕</button>
+  </div>
+
+  <div class="lotes-grid">
+    <div class="lote-card" *ngFor="let l of store.lotes()">
+      <div class="lote-top">
+        <span class="lote-code font-mono">{{ l.codigoLote }}</span>
+        <span class="lote-pheno" [class.pheno-ready]="l.estadoFenologico === 'ListoCosecha'">
+          {{ l.estadoFenologico }}
+        </span>
+      </div>
+      <h3 class="lote-parcel">{{ l.parcelaNombre }}</h3>
+      <p class="lote-variety">Variedad: <strong class="cyan">{{ l.variedadUva }}</strong></p>
+
+      <div class="brix-indicator">
+        <div class="brix-circle">
+          <span class="brix-value font-mono">{{ l.gradosBrixActuales.toFixed(1) }}</span>
+          <span class="brix-unit">°BRIX</span>
+        </div>
+        <div class="brix-meta">
+          <span class="meta-label">RENDIMIENTO ESTIMADO</span>
+          <span class="meta-val font-mono">{{ l.rendimientoEstimadoKg.toLocaleString('es-BO') }} Kg</span>
+          <span class="meta-target">
+            {{ l.gradosBrixActuales >= 23 ? 'Objetivo Vinos Gran Reserva cumplido' : 'En proceso de acumulación de azúcares' }}
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- TOASTS TÁCTICOS (Inferior Derecha) -->
+<div class="toast-container">
+  <div
+    class="toast-card glass-panel"
+    *ngFor="let t of store.toasts()"
+    [class.toast-ok]="t.tipo === 'ok'"
+    [class.toast-warn]="t.tipo === 'warn'"
+    [class.toast-error]="t.tipo === 'error'">
+    <div class="toast-header">
+      <span class="toast-badge">{{ t.tipo.toUpperCase() }}</span>
+      <span class="toast-title">{{ t.titulo }}</span>
+    </div>
+    <p class="toast-desc" *ngIf="t.detalle">{{ t.detalle }}</p>
+  </div>
+</div>
