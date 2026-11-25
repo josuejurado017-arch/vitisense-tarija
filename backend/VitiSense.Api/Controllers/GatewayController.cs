@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VitiSense.Api.Data;
@@ -8,6 +9,7 @@ namespace VitiSense.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[AllowAnonymous]
 public class GatewayController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
@@ -158,6 +160,15 @@ public class GatewayController : ControllerBase
 
         await _context.SaveChangesAsync();
 
+        // Actualizar marca de conexion del Gateway fisico registrado si existe
+        var gwReg = await _context.Gateways.FirstOrDefaultAsync(g => g.CodigoGateway.ToUpper() == paquete.GatewayId.Trim().ToUpper());
+        if (gwReg != null)
+        {
+            gwReg.UltimaConexionUtc = DateTime.UtcNow;
+            gwReg.Estado = "EnLinea";
+            await _context.SaveChangesAsync();
+        }
+
         return Ok(new
         {
             mensaje = "Paquete procesado correctamente por el Gateway.",
@@ -166,6 +177,111 @@ public class GatewayController : ControllerBase
             tramasProcesadas = lecturasNuevas.Count,
             alertasDisparadas = alertasNuevas.Count,
             alertas = alertasNuevas.Select(a => new { a.TipoAlerta, a.ValorDetectado, a.MensajeIdUnico })
+        });
+    }
+
+    /// <summary>
+    /// Soporte Offline / Buffer Edge (Bonus Rubrica):
+    /// Recibe lotes historicos almacenados en memoria flash/SD del Gateway cuando vuelve internet en zona rural.
+    /// Ordena cronologicamente por timestamp original de captura y deduplica lecturas repetidas.
+    /// </summary>
+    [HttpPost("ingesta-lote-offline")]
+    public async Task<IActionResult> IngestaLoteOffline([FromBody] IngestaLoteOfflineDto lote)
+    {
+        if (lote == null || lote.Paquetes == null || lote.Paquetes.Count == 0)
+        {
+            return BadRequest(new { mensaje = "El lote offline no contiene paquetes buffered." });
+        }
+
+        // Validacion opcional de X-Gateway-ApiKey si se envio en headers
+        var apiKeyHeader = Request.Headers["X-Gateway-ApiKey"].FirstOrDefault();
+        var gw = await _context.Gateways
+            .FirstOrDefaultAsync(g => g.CodigoGateway.ToUpper() == lote.GatewayId.Trim().ToUpper());
+
+        if (gw != null && !string.IsNullOrWhiteSpace(apiKeyHeader) && gw.ApiKey != apiKeyHeader.Trim())
+        {
+            return Unauthorized(new { mensaje = $"X-Gateway-ApiKey invalida para el gateway {gw.CodigoGateway}." });
+        }
+
+        var nodos = await _context.Nodos.ToListAsync();
+        var nodoMap = nodos.ToDictionary(n => n.CodigoNodo.ToUpperInvariant(), n => n);
+
+        // Ordenar cronologicamente todos los paquetes por timestamp original de captura en campo
+        var paquetesOrdenados = lote.Paquetes
+            .OrderBy(p => p.TimestampUtc)
+            .ToList();
+
+        var lecturasNuevas = new List<LecturaTelemetria>();
+        int duplicadasOmitidas = 0;
+        DateTime? masAntigua = null;
+        DateTime? masReciente = null;
+
+        foreach (var pkt in paquetesOrdenados)
+        {
+            var ts = pkt.TimestampUtc == default ? DateTime.UtcNow : DateTime.SpecifyKind(pkt.TimestampUtc, DateTimeKind.Utc);
+            if (masAntigua == null || ts < masAntigua) masAntigua = ts;
+            if (masReciente == null || ts > masReciente) masReciente = ts;
+
+            foreach (var trama in pkt.Tramas)
+            {
+                var codigo = trama.CodigoNodo.Trim().ToUpperInvariant();
+                if (!nodoMap.TryGetValue(codigo, out var nodo)) continue;
+
+                // Evitar duplicacion si el Gateway reenvia el mismo archivo SD tras corte de luz
+                var yaExiste = await _context.Lecturas.AnyAsync(l => l.NodoId == nodo.Id && l.FechaHoraUtc == ts);
+                if (yaExiste)
+                {
+                    duplicadasOmitidas++;
+                    continue;
+                }
+
+                lecturasNuevas.Add(new LecturaTelemetria
+                {
+                    NodoId = nodo.Id,
+                    FechaHoraUtc = ts,
+                    TemperaturaSueloC = trama.TemperaturaSueloC,
+                    HumedadSueloPct = trama.HumedadSueloPct,
+                    TemperaturaAmbienteC = trama.TemperaturaAmbienteC,
+                    HumedadAmbientePct = trama.HumedadAmbientePct,
+                    GasHumoPpm = trama.GasHumoPpm,
+                    VoltajeBateria = trama.VoltajeBateria,
+                    FlagsEstado = trama.FlagsEstado
+                });
+
+                // Actualizar telemetria del nodo con el paquete mas reciente del lote
+                nodo.PorcentajeBateria = Math.Clamp(trama.PorcentajeBateria, 0, 100);
+                nodo.RssiDbm = trama.RssiDbm;
+                if (nodo.Estado != "AlertaIncendio" && nodo.Estado != "EnMantenimiento")
+                {
+                    nodo.Estado = "Activo";
+                }
+            }
+        }
+
+        if (lecturasNuevas.Count > 0)
+        {
+            await _context.Lecturas.AddRangeAsync(lecturasNuevas);
+        }
+
+        if (gw != null)
+        {
+            gw.UltimaConexionUtc = DateTime.UtcNow;
+            gw.Estado = "EnLinea";
+        }
+
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            mensaje = $"Sincronizacion de buffer offline completada para {lote.GatewayId}.",
+            gatewayId = lote.GatewayId,
+            origenMemoria = lote.OrigenMemoria,
+            paquetesRecibidos = paquetesOrdenados.Count,
+            lecturasIngestadas = lecturasNuevas.Count,
+            duplicadasOmitidas,
+            ventanaOriginalDesdeUtc = masAntigua,
+            ventanaOriginalHastaUtc = masReciente,
+            estadoGatewayActual = gw?.Estado ?? "EnLinea"
         });
     }
 

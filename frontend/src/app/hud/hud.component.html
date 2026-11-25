@@ -1,91 +1,125 @@
-<!-- CENTRO DE COMANDO SUPERIOR -->
+<!-- CENTRO DE COMANDO SUPERIOR INDUSTRIAL -->
 <header class="tactical-topbar">
-  <div class="brand-cluster">
-    <div class="brand-logo">
-      <span class="icon-pulse"></span>
-      <span class="brand-name">VITISENSE</span>
-      <span class="brand-sub">TARIJA</span>
+  <div class="topbar-row-main">
+    <div class="brand-cluster">
+      <div class="brand-logo">
+        <span class="status-dot" [class.alert]="store.alertas().length > 0"></span>
+        <span class="brand-name">VITISENSE</span>
+        <span class="brand-sub">TARIJA</span>
+      </div>
+      <span class="badge-status" [class.alert]="store.alertas().length > 0">
+        {{ store.alertas().length > 0 ? store.alertas().length + ' ' + i18n.t('status.alerts') : i18n.t('status.online') }}
+      </span>
     </div>
-    <span class="badge-status" [class.alert]="store.alertas().length > 0">
-      {{ store.alertas().length > 0 ? store.alertas().length + ' ALERTA(S) ACTIVA(S)' : 'RED ESP-NOW EN LÍNEA' }}
-    </span>
+
+    <!-- Cintas de Telemetria Global (Desktop) -->
+    <div class="kpi-ribbon" *ngIf="store.kpis(); let k">
+      <div class="kpi-item">
+        <span class="kpi-label">{{ i18n.t('kpi.gateway') }}</span>
+        <span class="kpi-val emerald">GW-01</span>
+      </div>
+      <div class="kpi-item">
+        <span class="kpi-label">{{ i18n.t('kpi.nodes') }}</span>
+        <span class="kpi-val">{{ k.nodosActivos }}/{{ k.totalNodos }}</span>
+      </div>
+      <div class="kpi-item">
+        <span class="kpi-label">{{ i18n.t('kpi.battery') }}</span>
+        <span class="kpi-val" [class.warn]="k.bateriaPromedioPct < 45">{{ k.bateriaPromedioPct }}%</span>
+      </div>
+      <div class="kpi-item">
+        <span class="kpi-label">{{ i18n.t('kpi.moisture') }}</span>
+        <span class="kpi-val emerald">{{ k.humedadSueloPromedioPct }}%</span>
+      </div>
+      <div class="kpi-item">
+        <span class="kpi-label">{{ i18n.t('kpi.lowStock') }}</span>
+        <span class="kpi-val" [class.warn]="k.insumosBajoStockMinimo > 0">{{ k.insumosBajoStockMinimo }}</span>
+      </div>
+    </div>
+
+    <!-- Controles de Idioma y Sesion -->
+    <div class="topbar-right">
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" [class.active]="i18n.lang() === 'es'" (click)="cambiarIdioma('es')">ES</button>
+        <button type="button" [class.active]="i18n.lang() === 'en'" (click)="cambiarIdioma('en')">EN</button>
+      </div>
+
+      <div class="user-session-badge" *ngIf="auth.currentUser(); let u">
+        <div class="user-meta">
+          <span class="user-name">{{ u.nombreCompleto }}</span>
+          <span class="user-role-pill" [ngClass]="u.rol">
+            {{ getRolBadge(u.rol) }}
+            <span class="matricula-tag" *ngIf="u.matriculaProfesional">· {{ u.matriculaProfesional }}</span>
+          </span>
+        </div>
+        <button class="btn-logout" [title]="i18n.t('nav.logout')" (click)="logout()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          <span class="logout-text">{{ i18n.t('nav.logout') }}</span>
+        </button>
+      </div>
+    </div>
   </div>
 
-  <!-- Cintas de Telemetría Global -->
-  <div class="kpi-ribbon" *ngIf="store.kpis(); let k">
-    <div class="kpi-item" title="Gateway Central GW-01 en Tolomosa">
-      <span class="kpi-label">GATEWAY</span>
-      <span class="kpi-val cyan">GW-01 OK</span>
-    </div>
-    <div class="kpi-item" title="Nodos activos en la red en cascada">
-      <span class="kpi-label">NODOS</span>
-      <span class="kpi-val">{{ k.nodosActivos }} / {{ k.totalNodos }}</span>
-    </div>
-    <div class="kpi-item" title="Batería media (Litio 18650 + Solar)">
-      <span class="kpi-label">BATERÍA</span>
-      <span class="kpi-val" [class.warn]="k.bateriaPromedioPct < 40">{{ k.bateriaPromedioPct }}%</span>
-    </div>
-    <div class="kpi-item" title="Potencia media de señal RF en el viñedo">
-      <span class="kpi-label">RSSI MEDIO</span>
-      <span class="kpi-val">{{ k.rssiPromedioDbm }} dBm</span>
-    </div>
-    <div class="kpi-item" title="Humedad promedio del suelo en Tolomosa/Uriondo">
-      <span class="kpi-label">HUM. SUELO</span>
-      <span class="kpi-val cyan">{{ k.humedadSueloPromedioPct }}%</span>
-    </div>
-    <div class="kpi-item" title="Insumos bajo el umbral de reposición">
-      <span class="kpi-label">STOCK CRÍTICO</span>
-      <span class="kpi-val" [class.warn]="k.insumosBajoStockMinimo > 0">{{ k.insumosBajoStockMinimo }}</span>
+  <!-- Fila de Navegacion y Capas Termicas -->
+  <div class="topbar-row-nav">
+    <nav class="tactical-nav">
+      <button class="nav-btn" [class.active]="store.vista() === 'ordenes'" (click)="alternarVista('ordenes')">
+        {{ i18n.t('nav.ordenes') }}
+        <span class="nav-count" *ngIf="store.ordenesPendientes().length > 0">{{ store.ordenesPendientes().length }}</span>
+      </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'red'" (click)="alternarVista('red')">
+        {{ i18n.t('nav.red') }}
+      </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'ia'" *ngIf="auth.canApproveIa()" (click)="alternarVista('ia')">
+        {{ i18n.t('nav.ia') }}
+      </button>
+      <button class="nav-btn" *ngIf="auth.canAccessInfra()" [class.active]="store.vista() === 'infra'" (click)="alternarVista('infra')">
+        {{ i18n.t('nav.infra') }}
+        <span class="nav-count" *ngIf="store.ticketsAbiertos().length > 0">{{ store.ticketsAbiertos().length }}</span>
+      </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'labores'" (click)="alternarVista('labores')">
+        {{ i18n.t('nav.labores') }}
+      </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'inventario'" (click)="alternarVista('inventario')">
+        {{ i18n.t('nav.inventario') }}
+      </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'lotes'" (click)="alternarVista('lotes')">
+        {{ i18n.t('nav.lotes') }}
+      </button>
+      <button class="nav-btn" *ngIf="auth.canViewCosts()" [class.active]="store.vista() === 'impacto'" (click)="alternarVista('impacto')">
+        {{ i18n.t('nav.impacto') }}
+      </button>
+      <button class="nav-btn btn-view" (click)="centrarVistaGeneral()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+        </svg>
+        {{ i18n.t('nav.vista3d') }}
+      </button>
+    </nav>
+
+    <!-- Selector de Capas Termicas IDW -->
+    <div class="layer-selector">
+      <button class="btn-layer" [class.active]="store.capa() === 'humedad'" (click)="cambiarCapa('humedad')">
+        {{ i18n.t('layer.humedad') }}
+      </button>
+      <button class="btn-layer" [class.active]="store.capa() === 'temperatura'" (click)="cambiarCapa('temperatura')">
+        {{ i18n.t('layer.temperatura') }}
+      </button>
+      <button class="btn-layer" [class.active]="store.capa() === 'riesgo'" (click)="cambiarCapa('riesgo')">
+        {{ i18n.t('layer.riesgo') }}
+      </button>
     </div>
   </div>
-
-  <!-- Selector de Capas Térmicas IDW -->
-  <div class="layer-selector">
-    <button
-      class="btn-layer"
-      [class.active]="store.capa() === 'humedad'"
-      (click)="cambiarCapa('humedad')">
-      HUMEDAD
-    </button>
-    <button
-      class="btn-layer"
-      [class.active]="store.capa() === 'temperatura'"
-      (click)="cambiarCapa('temperatura')">
-      TEMP. RADICULAR
-    </button>
-    <button
-      class="btn-layer"
-      [class.active]="store.capa() === 'riesgo'"
-      (click)="cambiarCapa('riesgo')">
-      RIESGO MQ-2
-    </button>
-  </div>
-
-  <!-- Pestañas de Navegación Táctica -->
-  <nav class="tactical-nav">
-    <button class="nav-btn" [class.active]="store.vista() === 'red'" (click)="alternarVista('red')">
-      RED & CASCADA
-    </button>
-    <button class="nav-btn" [class.active]="store.vista() === 'labores'" (click)="alternarVista('labores')">
-      LABORES & RIEGO
-    </button>
-    <button class="nav-btn" [class.active]="store.vista() === 'inventario'" (click)="alternarVista('inventario')">
-      INVENTARIO
-    </button>
-    <button class="nav-btn" [class.active]="store.vista() === 'lotes'" (click)="alternarVista('lotes')">
-      LOTES & BRIX
-    </button>
-    <button class="nav-btn btn-view" title="Restablecer cámara panorámica" (click)="centrarVistaGeneral()">
-      ↺ VISTA 3D
-    </button>
-  </nav>
 </header>
 
-<!-- LEYENDA TÁCTICA FLOTANTE (Inferior Izquierda) -->
-<aside class="tactical-legend glass-panel">
+<!-- LEYENDA FLOTANTE (Inferior Izquierda) -->
+<aside class="tactical-legend glass-panel" [class.hidden-mobile]="store.vista() !== null || store.nodoSeleccionado() !== null">
   <div class="legend-header">
     <span class="legend-title">{{ leyendaActual().titulo }}</span>
-    <span class="legend-sub">INTERPOLACIÓN IDW</span>
+    <span class="legend-sub">{{ i18n.t('legend.sub') }}</span>
   </div>
   <div class="legend-bar" [style.background]="leyendaActual().gradiente"></div>
   <div class="legend-scale">
@@ -94,209 +128,481 @@
   </div>
 </aside>
 
-<!-- TARJETA FLOTANTE DE TELEMETRÍA DE NODO SELECCIONADO (Derecha) -->
+<!-- TARJETA DE TELEMETRIA DE NODO SELECCIONADO -->
 <aside class="telemetry-card glass-panel" *ngIf="store.nodoSeleccionado(); let n">
+  <div class="sheet-handle"></div>
   <div class="panel-header">
-    <div class="header-titles">
-      <div class="node-badge-row">
-        <span class="node-id">{{ n.codigoNodo }}</span>
-        <span class="node-level">NIVEL {{ n.nivelCascada }}</span>
-        <span class="node-mq2" *ngIf="n.tieneSensorHumoMq2">MQ-2 PERÍMETRO</span>
-        <span class="node-state" [class.state-alerta]="n.estado === 'AlertaIncendio'">{{ n.estado }}</span>
-      </div>
-      <p class="node-parent">
-        PADRE: <strong class="cyan">{{ n.nodoPadreCodigo || 'GW-01' }}</strong>
-        <span *ngIf="n.nodoPadreRespaldoCodigo"> | RESPALDO: {{ n.nodoPadreRespaldoCodigo }}</span>
-      </p>
+    <div>
+      <span class="badge-mini">{{ i18n.t('card.espLevel') }} {{ n.nivelCascada }}</span>
+      <h3>{{ n.codigoNodo }}</h3>
     </div>
-    <button class="btn-close" (click)="cerrarModalNodo()">✕</button>
+    <button class="btn-close" aria-label="Close" (click)="cerrarModalNodo()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
   </div>
 
-  <!-- Sensores en Vivo -->
-  <div class="sensor-grid" *ngIf="n.ultimaLectura; let l">
-    <div class="sensor-box">
-      <span class="sensor-label">HUMEDAD SUELO</span>
-      <span class="sensor-value cyan">{{ l.humedadSueloPct.toFixed(1) }}%</span>
-      <span class="sensor-chip">Capacitivo ADC1</span>
+  <div class="status-pill-row">
+    <span class="pill" [ngClass]="'st-' + n.estado.toLowerCase()">{{ i18n.tv(n.estado) }}</span>
+    <span class="pill" *ngIf="n.tieneSensorHumoMq2">{{ i18n.t('card.mq2Perimeter') }}</span>
+    <span class="pill muted">SLEEP {{ n.cicloDeepSleepMin }}m</span>
+  </div>
+
+  <div class="metric-grid">
+    <div class="metric-box">
+      <span class="m-label">{{ i18n.t('card.bat18650') }}</span>
+      <span class="m-val">{{ n.porcentajeBateria }}%</span>
+      <span class="m-sub" *ngIf="n.ultimaLectura">{{ n.ultimaLectura.voltajeBateria.toFixed(2) }} V</span>
     </div>
-    <div class="sensor-box">
-      <span class="sensor-label">TEMP. SUELO</span>
-      <span class="sensor-value">{{ l.temperaturaSueloC.toFixed(1) }}°C</span>
-      <span class="sensor-chip">DS18B20</span>
+    <div class="metric-box">
+      <span class="m-label">{{ i18n.t('card.rssi') }}</span>
+      <span class="m-val">{{ n.rssiDbm }} dBm</span>
+      <span class="m-sub">{{ i18n.t('card.parent') }}: {{ n.nodoPadreCodigo || 'GW-01' }}</span>
     </div>
-    <div class="sensor-box">
-      <span class="sensor-label">TEMP. AMBIENTE</span>
-      <span class="sensor-value">{{ l.temperaturaAmbienteC.toFixed(1) }}°C</span>
-      <span class="sensor-chip">Microclima</span>
+    <div class="metric-box" *ngIf="n.ultimaLectura">
+      <span class="m-label">{{ i18n.t('card.soilMoist') }}</span>
+      <span class="m-val emerald">{{ n.ultimaLectura.humedadSueloPct.toFixed(1) }}%</span>
+      <span class="m-sub">{{ i18n.t('card.capAdc') }}</span>
     </div>
-    <div class="sensor-box">
-      <span class="sensor-label">HUM. AMBIENTE</span>
-      <span class="sensor-value">{{ l.humedadAmbientePct.toFixed(0) }}%</span>
-      <span class="sensor-chip">Humedad Relativa</span>
-    </div>
-    <div class="sensor-box" *ngIf="n.tieneSensorHumoMq2">
-      <span class="sensor-label">GAS / HUMO MQ-2</span>
-      <span class="sensor-value" [class.red]="l.gasHumoPpm > 120">{{ l.gasHumoPpm.toFixed(0) }} ppm</span>
-      <span class="sensor-chip" [class.chip-alert]="l.gasHumoPpm > 120">Alerta Temprana</span>
-    </div>
-    <div class="sensor-box">
-      <span class="sensor-label">BATERÍA 18650</span>
-      <span class="sensor-value">{{ l.voltajeBateria.toFixed(2) }}V</span>
-      <span class="sensor-chip">{{ n.porcentajeBateria }}% Carga Solar</span>
+    <div class="metric-box" *ngIf="n.ultimaLectura">
+      <span class="m-label">{{ i18n.t('card.rootTemp') }}</span>
+      <span class="m-val">{{ n.ultimaLectura.temperaturaSueloC.toFixed(1) }} C</span>
+      <span class="m-sub">DS18B20</span>
     </div>
   </div>
 
-  <!-- Trama Binaria ESP32 (~12 Bytes) en Hexadecimal -->
-  <div class="binary-frame-section" *ngIf="tramaNodoSeleccionado(); let campos">
-    <div class="binary-header">
-      <span>TRAMA BINARIA ESP32 (12 BYTES)</span>
-      <span class="binary-spec">ESP-NOW SLOTTED TDMA</span>
+  <div class="frame-section" *ngIf="auth.canViewRawHex() && tramaNodoSeleccionado(); let tr">
+    <div class="sub-header">
+      <span>{{ i18n.t('card.binaryFrame') }}</span>
     </div>
-    <div class="binary-chips">
-      <div class="byte-chip" *ngFor="let c of campos" [ngClass]="c.clase">
-        <span class="chip-label">{{ c.etiqueta }}</span>
-        <span class="chip-hex">{{ c.bytes.join(' ') }}</span>
-        <span class="chip-val">{{ c.valor }}</span>
+    <div class="hex-box font-mono">
+      <div *ngFor="let c of tr" style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px solid #1C252E;">
+        <span style="color:#8E9BA8;">{{ c.etiqueta }}</span>
+        <span style="color:#10B981;">{{ c.bytes.join(' ') }}</span>
+        <span style="color:#E8EDF2;">{{ c.valor }}</span>
       </div>
     </div>
   </div>
 
-  <div class="panel-footer">
-    <button class="btn-action-small" (click)="dispararIncendio(n.codigoNodo)" *ngIf="n.tieneSensorHumoMq2">
-      🔥 TEST ALERTA PERIMETRAL
+  <div class="card-actions" style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+    <button class="btn-secondary" style="width:100%;" *ngIf="auth.canReportSupport()" (click)="abrirModalSoporte(n.codigoNodo)">
+      {{ i18n.t('soporte.reportBtn') }}
+    </button>
+    <button class="btn-danger-action full" *ngIf="n.tieneSensorHumoMq2 && auth.canSimulate()" (click)="dispararIncendio(n.codigoNodo)">
+      {{ i18n.t('card.testMq2') }}
     </button>
   </div>
 </aside>
 
-<!-- TARJETA FLOTANTE DE PARCELA SELECCIONADA -->
+<!-- TARJETA DE PARCELA SELECCIONADA -->
 <aside class="parcel-card glass-panel" *ngIf="store.parcelaSeleccionada(); let p">
+  <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
-      <span class="badge-mini">PARCELA VITIVINÍCOLA</span>
+      <span class="badge-mini">{{ i18n.t('card.parcelBadge') }}</span>
       <h3>{{ p.nombre }}</h3>
-      <p class="sub-variety">Variedad: <strong class="cyan">{{ p.variedadUva }}</strong> • {{ p.hectareas }} Hectáreas</p>
+      <p class="subtext">{{ p.variedadUva }} · {{ p.hectareas }} ha</p>
     </div>
-    <button class="btn-close" (click)="store.cerrarSeleccion()">✕</button>
+    <button class="btn-close" aria-label="Close" (click)="store.cerrarSeleccion()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
   </div>
-  <div class="parcel-kpis">
-    <div class="pkpi">
-      <span class="plabel">UMBRAL CRÍTICO</span>
-      <span class="pval">{{ p.umbralHumedadMinPct }}%</span>
+  <div class="metric-grid">
+    <div class="metric-box">
+      <span class="m-label">{{ i18n.t('card.minThreshold') }}</span>
+      <span class="m-val">{{ p.umbralHumedadMinPct }}%</span>
     </div>
-    <div class="pkpi">
-      <span class="plabel">ESTADO RADICULAR</span>
-      <span class="pval cyan">ÓPTIMO</span>
+    <div class="metric-box">
+      <span class="m-label">{{ i18n.t('card.area') }}</span>
+      <span class="m-val emerald">{{ p.hectareas }} ha</span>
     </div>
+  </div>
+  <div class="umbral-edit-row" *ngIf="auth.canManageInsumos()" style="margin-top: 10px;">
+    <ng-container *ngIf="editUmbralParcelaId() !== p.id; else editUmbralCardForm">
+      <button type="button" class="btn-mini" (click)="iniciarEdicionUmbral(p)">{{ i18n.t('parcelas.editThreshold') }}</button>
+    </ng-container>
+    <ng-template #editUmbralCardForm>
+      <input type="number" min="10" max="90" step="0.5" [(ngModel)]="umbralEditValor" class="umbral-input font-mono" />
+      <button type="button" class="btn-mini btn-mini-primary" (click)="guardarUmbralParcela(p)">{{ i18n.t('common.save') }}</button>
+      <button type="button" class="btn-mini" (click)="cancelarEdicionUmbral()">{{ i18n.t('common.cancel') }}</button>
+    </ng-template>
   </div>
 </aside>
 
-<!-- ======================================================== -->
-<!-- MODAL / PANEL DE VISTA ACTIVA DEL CENTRO DE COMANDO     -->
-<!-- ======================================================== -->
-
-<!-- 1. MONITOR DE RED & CASCADA ESP-NOW -->
-<section class="modal-panel glass-panel" *ngIf="store.vista() === 'red'">
+<!-- ====================================================================== -->
+<!-- MODULO 3A: VISTA OPERATIVA SIMPLIFICADA (ORDENES DE TRABAJO — 2 TOQUES) -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'ordenes'">
+  <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
-      <span class="badge-mini">TOPOLOGÍA EN MALLA DIRIGIDA</span>
-      <h2>Monitor de Red & Cascada ESP-NOW</h2>
-      <p class="subtext">Sincronización secuencial por slots temporales en el Valle Central de Tarija.</p>
+      <span class="badge-mini">{{ i18n.t('ordenes.badge') }}</span>
+      <h2>{{ i18n.t('ordenes.title') }}</h2>
+      <p class="subtext">{{ i18n.t('ordenes.subtitle') }}</p>
     </div>
-    <button class="btn-close" (click)="alternarVista('red')">✕</button>
+    <div class="header-actions">
+      <button class="btn-primary-action" *ngIf="auth.canAssignOrders()" (click)="mostrarFormNuevaOrden.set(!mostrarFormNuevaOrden())">
+        + {{ i18n.t('ordenes.newOrder') }}
+      </button>
+      <button class="btn-close" aria-label="Close" (click)="alternarVista('ordenes')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
   </div>
 
-  <!-- Botones de Acción de Simulación -->
-  <div class="sim-actions-bar">
-    <button
-      class="btn-primary-action"
-      [disabled]="store.simulando()"
-      (click)="simularCiclo()">
-      <span class="icon" [class.spin]="store.simulando()">⚡</span>
-      {{ store.simulando() ? 'SINCRONIZANDO SLOTS 1 A 4...' : 'SIMULAR CICLO CASCADA (SLOTS 1-4)' }}
-    </button>
-
-    <button
-      class="btn-danger-action"
-      (click)="dispararIncendio('V-10')">
-      🔥 DISPARAR ALERTA INCENDIO (MQ-2 EN V-10)
-    </button>
-  </div>
-
-  <!-- Árbol de Niveles de la Cascada -->
-  <div class="cascade-tree-section">
-    <div class="tree-level" *ngFor="let lvl of store.niveles()">
-      <div class="level-header">
-        <span class="lvl-title">NIVEL {{ lvl.nivel }}</span>
-        <span class="lvl-desc">
-          {{ lvl.nivel === 0 ? 'Gateway Puente IP' : (lvl.nivel === 1 ? 'Repetidores de Primer Salto' : (lvl.nivel === 2 ? 'Intermedios' : 'Hojas & Perímetro')) }}
-        </span>
+  <!-- Formulario Rapido de Emision de Orden -->
+  <form class="inline-form-card" *ngIf="mostrarFormNuevaOrden()" (ngSubmit)="guardarNuevaOrden()">
+    <div class="form-row">
+      <div class="form-group">
+        <label>{{ i18n.t('common.parcel') }}</label>
+        <select [(ngModel)]="nuevaOrdenParcelaId" name="noParcela">
+          <option *ngFor="let p of store.parcelas()" [value]="p.id">{{ p.nombre }} ({{ p.variedadUva }})</option>
+        </select>
       </div>
-      <div class="nodes-row">
-        <div
-          class="node-pill"
-          *ngFor="let n of lvl.nodos"
-          [class.pill-selected]="store.nodoSeleccionadoId() === n.id"
-          [class.pill-alert]="n.estado === 'AlertaIncendio'"
-          (click)="store.seleccionarNodo(n.id)">
-          <span class="pill-id">{{ n.codigoNodo }}</span>
-          <span class="pill-bat">{{ n.porcentajeBateria }}%</span>
-          <span class="pill-mq2" *ngIf="n.tieneSensorHumoMq2">MQ-2</span>
+      <div class="form-group">
+        <label>{{ i18n.t('common.assignedWorker') }}</label>
+        <select [(ngModel)]="nuevaOrdenOperarioId" name="noOperario">
+          <option *ngFor="let o of store.operarios()" [value]="o.id">{{ o.nombre }} ({{ o.cargo }})</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>{{ i18n.t('common.taskType') }}</label>
+        <select [(ngModel)]="nuevaOrdenTipo" name="noTipo">
+          <option value="Riego por Goteo">{{ i18n.tv('Riego por Goteo') }}</option>
+          <option value="Fertirriego">{{ i18n.tv('Fertirriego') }}</option>
+          <option value="Control Fitosanitario">{{ i18n.tv('Control Fitosanitario') }}</option>
+          <option value="Mantenimiento Nodos">{{ i18n.tv('Mantenimiento Nodos') }}</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>{{ i18n.t('common.priority') }}</label>
+        <select [(ngModel)]="nuevaOrdenPrioridad" name="noPrio">
+          <option value="Urgente">{{ i18n.tv('Urgente') }}</option>
+          <option value="Alta">{{ i18n.tv('Alta') }}</option>
+          <option value="Normal">{{ i18n.tv('Normal') }}</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group" style="flex: 2">
+        <label>{{ i18n.t('ordenes.instructions') }}</label>
+        <input type="text" [(ngModel)]="nuevaOrdenDesc" name="noDesc" [placeholder]="i18n.t('ordenes.instructionsPh')" required />
+      </div>
+      <div class="form-group">
+        <label>{{ i18n.t('common.estHours') }}</label>
+        <input type="number" step="0.5" [(ngModel)]="nuevaOrdenHoras" name="noHoras" />
+      </div>
+      <div class="form-group">
+        <label>{{ i18n.t('common.input') }}</label>
+        <select [(ngModel)]="nuevaOrdenInsumoId" name="noIns">
+          <option [ngValue]="null">{{ i18n.t('common.none') }}</option>
+          <option *ngFor="let i of store.insumos()" [value]="i.id">{{ i.nombre }}</option>
+        </select>
+      </div>
+      <div class="form-group" *ngIf="nuevaOrdenInsumoId">
+        <label>{{ i18n.t('common.qty') }}</label>
+        <input type="number" [(ngModel)]="nuevaOrdenCantidad" name="noCant" />
+      </div>
+    </div>
+    <div class="modal-buttons">
+      <button type="button" class="btn-secondary" (click)="mostrarFormNuevaOrden.set(false)">{{ i18n.t('common.cancel') }}</button>
+      <button type="submit" class="btn-primary-action">{{ i18n.t('ordenes.issueOrder') }}</button>
+    </div>
+  </form>
+
+  <!-- Ordenes Pendientes -->
+  <div class="sub-header">
+    <span>{{ i18n.t('ordenes.pending') }} ({{ store.ordenesPendientes().length }})</span>
+  </div>
+
+  <div class="empty-state" *ngIf="store.ordenesPendientes().length === 0">
+    {{ i18n.t('ordenes.empty') }}
+  </div>
+
+  <div class="orders-grid">
+    <article class="order-card" *ngFor="let o of store.ordenesPendientes()" [ngClass]="'prio-' + o.prioridad.toLowerCase()">
+      <div class="order-top">
+        <div class="order-tags">
+          <span class="code-tag font-mono">{{ o.codigoOrden }}</span>
+          <span class="prio-tag" [ngClass]="'prio-' + o.prioridad.toLowerCase()">{{ i18n.tv(o.prioridad).toUpperCase() }}</span>
+          <span class="origin-tag" [class.ia]="o.origen === 'IA_Aprobada'">
+            {{ o.origen === 'IA_Aprobada' ? i18n.t('ordenes.originIa') : i18n.t('ordenes.originManual') }}
+          </span>
+        </div>
+        <span class="firma-tag font-mono" *ngIf="o.firmaAutorizacion">{{ i18n.t('ordenes.signature') }}: {{ o.firmaAutorizacion }}</span>
+      </div>
+
+      <h3 class="order-title">{{ i18n.tv(o.tipoLabor) }} · {{ o.parcelaNombre }}</h3>
+      <p class="order-desc">{{ o.descripcionTarea }}</p>
+
+      <div class="order-specs">
+        <div class="spec-item">
+          <span class="lbl">{{ i18n.t('common.hours') }}</span>
+          <span class="val font-mono">{{ o.horasEstimadas }} h</span>
+        </div>
+        <div class="spec-item" *ngIf="o.volumenAguaM3">
+          <span class="lbl">{{ i18n.t('ordenes.water') }}</span>
+          <span class="val font-mono emerald">{{ o.volumenAguaM3 }} m3</span>
+        </div>
+        <div class="spec-item" *ngIf="o.insumoNombre">
+          <span class="lbl">{{ i18n.t('common.input') }}</span>
+          <span class="val">{{ o.cantidadSugerida }} {{ o.insumoUnidad }} · {{ o.insumoNombre }}</span>
         </div>
       </div>
+
+      <!-- Toque 1 -->
+      <div class="order-actions" *ngIf="ordenConfirmandoId() !== o.id && auth.canRegisterLabor()">
+        <button class="btn-primary-action full" (click)="iniciarConfirmacionOrden(o)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          {{ i18n.t('ordenes.step1') }}
+        </button>
+      </div>
+
+      <!-- Toque 2 -->
+      <div class="order-confirm-box" *ngIf="ordenConfirmandoId() === o.id">
+        <div class="form-row">
+          <div class="form-group">
+            <label>{{ i18n.t('common.realHours') }}</label>
+            <input type="number" step="0.5" [(ngModel)]="ordenHorasReales" name="oh-{{o.id}}" />
+          </div>
+          <div class="form-group" *ngIf="o.insumoNombre">
+            <label>{{ i18n.t('common.qty') }} ({{ o.insumoUnidad }})</label>
+            <input type="number" step="1" [(ngModel)]="ordenCantidadUsada" name="oc-{{o.id}}" />
+          </div>
+          <div class="form-group" style="flex: 2">
+            <label>{{ i18n.t('ordenes.fieldNote') }}</label>
+            <input type="text" [(ngModel)]="ordenNotasOperario" name="on-{{o.id}}" [placeholder]="i18n.t('ordenes.fieldNotePh')" />
+          </div>
+        </div>
+        <div class="confirm-buttons">
+          <button type="button" class="btn-secondary" (click)="cancelarConfirmacionOrden()">{{ i18n.t('common.cancel') }}</button>
+          <button type="button" class="btn-primary-action" (click)="confirmarOrdenDosToques(o)">
+            {{ i18n.t('ordenes.step2') }}
+          </button>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <!-- Ordenes Completadas -->
+  <div class="sub-header" style="margin-top: 18px" *ngIf="store.ordenesCompletadas().length > 0">
+    <span>{{ i18n.t('ordenes.completed') }} ({{ store.ordenesCompletadas().length }})</span>
+  </div>
+  <div class="table-scroll" *ngIf="store.ordenesCompletadas().length > 0">
+    <table class="tactical-table">
+      <thead>
+        <tr>
+          <th>{{ i18n.t('common.code') }}</th>
+          <th>{{ i18n.t('common.parcel') }}</th>
+          <th>{{ i18n.t('common.taskType') }}</th>
+          <th>{{ i18n.t('ordenes.signature') }}</th>
+          <th>{{ i18n.t('ordenes.completedBy') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let c of store.ordenesCompletadas()">
+          <td class="font-mono">{{ c.codigoOrden }}</td>
+          <td>{{ c.parcelaNombre }}</td>
+          <td class="emerald">{{ i18n.tv(c.tipoLabor) }}</td>
+          <td class="font-mono">{{ c.firmaAutorizacion || '--' }}</td>
+          <td>{{ c.completadoPor || c.operarioNombre }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- MONITOR DE RED & CASCADA ESP-NOW                                       -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'red'">
+  <div class="sheet-handle"></div>
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">{{ i18n.t('red.badge') }}</span>
+      <h2>{{ i18n.t('red.title') }}</h2>
+      <p class="subtext">{{ i18n.t('red.subtitle') }}</p>
+    </div>
+    <button class="btn-close" aria-label="Close" (click)="alternarVista('red')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+  </div>
+
+  <div class="sim-actions-bar" *ngIf="auth.canSimulate(); else noSimPrivileges">
+    <button class="btn-primary-action" [disabled]="store.simulando()" (click)="simularCiclo()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+      </svg>
+      {{ store.simulando() ? i18n.t('red.simRunning') : i18n.t('red.simCycle') }}
+    </button>
+
+    <button class="btn-danger-action" (click)="dispararIncendio('V-10')">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+        <line x1="12" y1="9" x2="12" y2="13"></line>
+        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+      </svg>
+      {{ i18n.t('red.simFire') }}
+    </button>
+  </div>
+  <ng-template #noSimPrivileges>
+    <div class="role-notice-bar" *ngIf="auth.isBodega()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+      </svg>
+      <span>{{ i18n.t('soporte.gwShieldNote') }}</span>
+    </div>
+    <div class="role-notice-bar" *ngIf="auth.isOperario()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+      <span>{{ i18n.t('red.observerNotice') }}</span>
+    </div>
+  </ng-template>
+
+  <!-- Puente Cliente Bodega -> Soporte Tecnico VitiSense (Salud Gateways sin IPs) -->
+  <div *ngIf="auth.isBodega()" style="margin-bottom: 14px;">
+    <div class="sub-header">
+      <span>{{ i18n.t('soporte.gwHealthTitle') }}</span>
+      <button class="btn-secondary" (click)="abrirModalSoporte('GW-01')">+ {{ i18n.t('soporte.reportShort') }}</button>
+    </div>
+    <div class="gw-health-strip">
+      <div class="gw-health-card" *ngFor="let gw of store.gateways()">
+        <div>
+          <span class="code-tag font-mono">{{ gw.codigoGateway }}</span>
+          <div class="subtext" style="margin-top:3px;">{{ gw.nombreUbicacion }}</div>
+          <span class="pill" style="margin-top:4px;" [class.emerald-pill]="gw.estado === 'EnLinea'" [class.warn-pill]="gw.estado === 'OfflineBuffer'" [class.red-pill]="gw.estado === 'Desconectado'">
+            {{ i18n.tv(gw.estado) }}
+          </span>
+        </div>
+        <button class="btn-xs" (click)="abrirModalSoporte(gw.codigoGateway)">{{ i18n.t('soporte.reportShort') }}</button>
+      </div>
     </div>
   </div>
 
-  <!-- Alertas Activas en Curso -->
+  <!-- Arbol de Niveles -->
+  <div class="cascade-tree-section">
+    <div class="tree-level" *ngFor="let lvl of store.niveles()">
+      <ng-container *ngIf="lvl.nodos.length > 0">
+        <div class="level-header">
+          <span class="lvl-title">{{ i18n.t('red.level') }} {{ lvl.nivel }}</span>
+          <span class="lvl-desc">
+            {{ lvl.nivel === 0 ? i18n.t('red.lvl0') : (lvl.nivel === 1 ? i18n.t('red.lvl1') : (lvl.nivel === 2 ? i18n.t('red.lvl2') : i18n.t('red.lvl3'))) }}
+          </span>
+        </div>
+        <div class="nodes-row">
+          <button
+            class="node-chip"
+            *ngFor="let n of lvl.nodos"
+            [class.selected]="store.nodoSeleccionadoId() === n.id"
+            [class.fire]="n.estado === 'AlertaIncendio'"
+            [class.maint]="n.estado === 'EnMantenimiento' || n.estado === 'Reemplazado'"
+            (click)="store.seleccionarNodo(n.id)">
+            <span class="nc-code font-mono">{{ n.codigoNodo }}</span>
+            <span class="nc-bat font-mono" [class.low]="n.porcentajeBateria < 40">{{ n.porcentajeBateria }}%</span>
+            <span class="nc-rssi font-mono">{{ n.rssiDbm }} dBm</span>
+            <span class="nc-tag" *ngIf="n.tieneSensorHumoMq2">MQ-2</span>
+          </button>
+        </div>
+      </ng-container>
+    </div>
+  </div>
+
+  <!-- Alertas Activas -->
   <div class="alerts-section" *ngIf="store.alertas().length > 0">
     <div class="sub-header">
-      <span>ALERTAS PERIMETRALES ACTIVAS (DEDUPLICACIÓN POR MENSAJE_ID)</span>
+      <span>{{ i18n.t('red.alertsHeader') }}</span>
       <span class="count-badge">{{ store.alertas().length }}</span>
     </div>
     <div class="alert-list">
       <div class="alert-item" *ngFor="let a of store.alertas()">
         <div class="alert-info">
-          <span class="alert-type">{{ a.tipoAlerta }}</span>
-          <span class="alert-node">Nodo {{ a.nodoCodigo }}</span>
-          <span class="alert-msg-id">{{ a.mensajeIdUnico }}</span>
+          <span class="alert-type">{{ i18n.tv(a.tipoAlerta) }}</span>
+          <span class="alert-node font-mono">{{ a.nodoCodigo }}</span>
+          <span class="alert-msg-id font-mono">{{ a.mensajeIdUnico }}</span>
         </div>
         <div class="alert-actions">
-          <span class="alert-val">{{ a.valorDetectado }} ppm</span>
-          <button class="btn-resolve" (click)="store.atenderAlerta(a)">ATENDER</button>
+          <span class="alert-val font-mono">{{ a.valorDetectado }}</span>
+          <button class="btn-resolve" *ngIf="auth.canAttendAlerts()" (click)="store.atenderAlerta(a)">{{ i18n.t('red.attend') }}</button>
+          <span class="badge-role-lock" *ngIf="!auth.canAttendAlerts()">{{ i18n.t('red.roleLockAlert') }}</span>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Log de Paquetes Recibidos por el Gateway -->
-  <div class="gateway-log-section">
+  <!-- Log de Paquetes -->
+  <div class="sub-header" style="margin-top: 14px">
+    <span>{{ i18n.t('red.logHeader') }}</span>
+  </div>
+  <div class="table-scroll">
+    <table class="tactical-table">
+      <thead>
+        <tr>
+          <th>{{ i18n.t('common.time') }}</th>
+          <th>{{ i18n.t('red.colNode') }}</th>
+          <th>{{ i18n.t('red.colLevel') }}</th>
+          <th>{{ i18n.t('red.colSoilHum') }}</th>
+          <th>{{ i18n.t('red.colSoilTemp') }}</th>
+          <th>MQ-2 PPM</th>
+          <th>{{ i18n.t('red.colVoltage') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let p of store.logPaquetes().slice(0, 12)">
+          <td class="font-mono">{{ formatearFecha(p.fechaHoraUtc) }}</td>
+          <td class="font-mono emerald">{{ p.codigoNodo }}</td>
+          <td class="font-mono">N{{ p.nivelCascada }}</td>
+          <td class="font-mono">{{ p.humedadSueloPct.toFixed(1) }}%</td>
+          <td class="font-mono">{{ p.temperaturaSueloC.toFixed(1) }} C</td>
+          <td class="font-mono" [class.red]="p.gasHumoPpm > 100">{{ p.gasHumoPpm.toFixed(0) }}</td>
+          <td class="font-mono">{{ p.voltajeBateria.toFixed(2) }} V</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Tickets de Soporte reportados por Bodega (Visible para Cliente y Proveedor) -->
+  <div *ngIf="auth.canReportSupport() && store.ticketsSoporte().length > 0" style="margin-top: 16px;">
     <div class="sub-header">
-      <span>LOG DE TRAMAS RECIBIDAS POR GATEWAY GW-01 (~12 BYTES / NODO)</span>
-      <span>ÚLTIMAS TRANSMISIONES</span>
+      <span>{{ i18n.t('soporte.clientStatusTitle') }} ({{ store.ticketsSoporte().length }})</span>
+      <button class="btn-xs" (click)="abrirModalSoporte('V-07')">+ {{ i18n.t('soporte.reportShort') }}</button>
     </div>
-    <div class="log-table-container">
+    <div class="table-scroll">
       <table class="tactical-table">
         <thead>
           <tr>
-            <th>HORA</th>
-            <th>NODO</th>
-            <th>NIVEL</th>
-            <th>T. SUELO</th>
-            <th>H. SUELO</th>
-            <th>MQ-2</th>
-            <th>BATERÍA</th>
-            <th>FLAGS</th>
+            <th>{{ i18n.t('common.code') }}</th>
+            <th>{{ i18n.t('soporte.device') }}</th>
+            <th>{{ i18n.t('soporte.faultType') }}</th>
+            <th>{{ i18n.t('common.status') }}</th>
+            <th>{{ i18n.t('ia.colNote') }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let p of store.logPaquetes().slice(0, 8)">
-            <td class="font-mono">{{ formatearFecha(p.fechaHoraUtc) }}</td>
-            <td class="font-mono cyan">{{ p.codigoNodo }}</td>
-            <td>Nivel {{ p.nivelCascada }}</td>
-            <td>{{ p.temperaturaSueloC.toFixed(1) }}°C</td>
-            <td class="cyan">{{ p.humedadSueloPct.toFixed(1) }}%</td>
-            <td [class.red]="p.gasHumoPpm > 100">{{ p.gasHumoPpm.toFixed(0) }} ppm</td>
-            <td>{{ p.voltajeBateria.toFixed(2) }}V</td>
-            <td class="font-mono">0x{{ p.flagsEstado.toString(16).padStart(2, '0') }}</td>
+          <tr *ngFor="let tk of store.ticketsSoporte()">
+            <td class="font-mono">{{ tk.codigoTicket }}</td>
+            <td class="font-mono emerald">{{ tk.codigoDispositivo }}</td>
+            <td>{{ i18n.tv(tk.tipoFalla) }}</td>
+            <td>
+              <span class="pill" [class.warn-pill]="tk.estado === 'Abierto'" [class.emerald-pill]="tk.estado === 'Resuelto'">
+                {{ i18n.tv(tk.estado) }}
+              </span>
+            </td>
+            <td class="subtext">{{ tk.estado === 'Resuelto' ? tk.notasResolucion : tk.descripcion }}</td>
           </tr>
         </tbody>
       </table>
@@ -304,185 +610,773 @@
   </div>
 </section>
 
-<!-- 2. CONTROL DE LABORES & RIEGO -->
-<section class="modal-panel glass-panel" *ngIf="store.vista() === 'labores'">
+<!-- ====================================================================== -->
+<!-- MODULO 2: ANALITICA IA AGRONOMICA Y EVIDENCIA COMPARATIVA (25 PTS)     -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'ia' && auth.canApproveIa()">
+  <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
-      <span class="badge-mini">GESTIÓN AGRONÓMICA</span>
-      <h2>Control de Labores & Balance de Riego</h2>
-      <p class="subtext">Recomendaciones hídricas y bitácora con descuento automático de inventario.</p>
+      <span class="badge-mini">{{ i18n.t('ia.badge') }}</span>
+      <h2>{{ i18n.t('ia.title') }}</h2>
+      <p class="subtext">{{ i18n.t('ia.subtitle') }}</p>
     </div>
-    <button class="btn-close" (click)="alternarVista('labores')">✕</button>
+    <div class="header-actions">
+      <button class="btn-secondary" (click)="store.refrescarIa()">{{ i18n.t('ia.refresh') }}</button>
+      <button class="btn-close" aria-label="Close" (click)="alternarVista('ia')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
   </div>
 
-  <!-- Tarjetas de Recomendación de Riego por Parcela -->
+  <div class="edge-status-strip">
+    <span class="edge-pill font-mono">{{ i18n.t('ia.edgeBadge') }}</span>
+    <span class="subtext font-mono" *ngIf="store.analisisIa(); let ia">{{ ia.modelo }}</span>
+  </div>
+
+  <!-- Subtabs IA -->
+  <div class="subtab-bar">
+    <button [class.active]="subtabIa() === 'prediccion'" (click)="subtabIa.set('prediccion')">{{ i18n.t('ia.tabPredict') }}</button>
+    <button [class.active]="subtabIa() === 'benchmark'" (click)="subtabIa.set('benchmark')">{{ i18n.t('ia.tabBenchmark') }}</button>
+    <button [class.active]="subtabIa() === 'etica'" (click)="subtabIa.set('etica')">{{ i18n.t('ia.tabEthics') }}</button>
+  </div>
+
+  <!-- SUBTAB 1: PREDICCION 24H/48H + HUMAN-IN-THE-LOOP -->
+  <ng-container *ngIf="subtabIa() === 'prediccion' && store.analisisIa(); let ia">
+    <div class="info-banner">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+      </svg>
+      <span>{{ i18n.t('ia.humanNote') }}</span>
+    </div>
+
+    <div class="ia-cards-grid">
+      <article class="ia-card" *ngFor="let p of ia.predicciones" [ngClass]="'risk-' + p.nivelRiesgo.toLowerCase()">
+        <div class="ia-card-top">
+          <div>
+            <h4>{{ p.parcelaNombre }}</h4>
+            <span class="subtext">{{ p.variedadUva }} · {{ i18n.tv(p.estadoFenologico) }} ({{ p.gradosBrix }} Brix) · {{ p.hectareas }} ha</span>
+          </div>
+          <span class="risk-badge" [ngClass]="'risk-' + p.nivelRiesgo.toLowerCase()">{{ i18n.tv(p.nivelRiesgo).toUpperCase() }}</span>
+        </div>
+
+        <div class="ia-metrics-row">
+          <div>
+            <span class="lbl">{{ i18n.t('ia.humNow') }}</span>
+            <span class="val font-mono">{{ p.humedadActualPct }}%</span>
+          </div>
+          <div>
+            <span class="lbl">{{ i18n.t('ia.hum2448') }}</span>
+            <span class="val font-mono" [class.red]="p.humedadProyectada48hPct < p.umbralEfectivoRdiPct">
+              {{ p.humedadProyectada24hPct }}% / {{ p.humedadProyectada48hPct }}%
+            </span>
+          </div>
+          <div>
+            <span class="lbl">{{ i18n.t('ia.etc') }}</span>
+            <span class="val font-mono">{{ p.evapotranspiracionMmDia }} mm</span>
+          </div>
+          <div>
+            <span class="lbl">{{ i18n.t('ia.fungal') }}</span>
+            <span class="val font-mono" [class.warn]="p.indiceRiesgoFungicoPct >= 55">{{ p.indiceRiesgoFungicoPct }}%</span>
+          </div>
+          <div>
+            <span class="lbl">{{ i18n.t('ia.dose') }}</span>
+            <span class="val font-mono emerald">{{ p.dosisRecomendadaM3 > 0 ? p.dosisRecomendadaM3 + ' m3 (' + p.horasRiegoRecomendadas + 'h)' : i18n.t('ia.optimalZero') }}</span>
+          </div>
+          <div>
+            <span class="lbl">{{ i18n.t('ia.confidence') }}</span>
+            <span class="val font-mono">{{ p.confianzaModeloPct }}%</span>
+          </div>
+        </div>
+
+        <p class="ia-reasoning">
+          <strong>{{ p.plagaObjetivo }}:</strong> {{ p.explicacionFactores }}
+          <span class="sensor-check font-mono"> [{{ p.calidadSensor }}]</span>
+        </p>
+
+        <!-- Human-in-the-Loop Decision con comentario y matricula -->
+        <div class="hitl-bar" *ngIf="p.recomendacionId && p.estadoAprobacion === 'Pendiente'">
+          <ng-container *ngIf="auth.canApproveIa(); else lockIa">
+            <input
+              type="text"
+              class="hitl-input"
+              [(ngModel)]="comentariosIa[p.recomendacionId]"
+              [name]="'hitlNote-' + p.recomendacionId"
+              [placeholder]="i18n.t('ia.commentPh')" />
+            <span class="pill font-mono" *ngIf="auth.currentUser()?.matriculaProfesional">
+              {{ i18n.t('ia.signLabel') }}: {{ auth.currentUser()?.matriculaProfesional }}
+            </span>
+            <button class="btn-primary-action" (click)="decidirIaConComentario(p.recomendacionId, true)">
+              {{ i18n.t('ia.approve') }}
+            </button>
+            <button class="btn-secondary" (click)="decidirIaConComentario(p.recomendacionId, false)">
+              {{ i18n.t('ia.reject') }}
+            </button>
+          </ng-container>
+          <ng-template #lockIa>
+            <span class="badge-role-lock">{{ i18n.t('red.roleLockAlert') }}</span>
+          </ng-template>
+        </div>
+
+        <div class="hitl-bar" *ngIf="p.estadoAprobacion === 'OrdenEmitida'">
+          <span class="pill emerald-pill">{{ i18n.t('ia.orderIssuedBadge') }}</span>
+        </div>
+      </article>
+    </div>
+
+    <!-- Historial de Firmas Human-in-the-Loop (Inmutable) -->
+    <div class="sub-header" style="margin-top: 16px" *ngIf="ia.historialHumanInTheLoop.length > 0">
+      <span>{{ i18n.t('ia.auditTitle') }}</span>
+      <span class="immutable-tag">{{ i18n.t('audit.immutable') }}</span>
+    </div>
+    <div class="table-scroll" *ngIf="ia.historialHumanInTheLoop.length > 0">
+      <table class="tactical-table">
+        <thead>
+          <tr>
+            <th>{{ i18n.t('audit.colTimestamp') }}</th>
+            <th>{{ i18n.t('common.parcel') }}</th>
+            <th>{{ i18n.t('ia.colDose') }}</th>
+            <th>{{ i18n.t('ia.colDecision') }}</th>
+            <th>{{ i18n.t('ia.colResponsible') }}</th>
+            <th>{{ i18n.t('audit.colRole') }}</th>
+            <th>{{ i18n.t('ia.colLicense') }}</th>
+            <th>{{ i18n.t('ia.colNote') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let h of ia.historialHumanInTheLoop">
+            <td class="font-mono">{{ formatearFecha(h.fechaDecisionUtc) }}</td>
+            <td>{{ h.parcela }}</td>
+            <td class="font-mono">{{ h.dosisRecomendadaM3 }} m3</td>
+            <td [class.emerald]="h.estadoAprobacion === 'Aprobada'" [class.red]="h.estadoAprobacion === 'Rechazada'">{{ i18n.tv(h.estadoAprobacion) }}</td>
+            <td>{{ h.aprobadoPor }}</td>
+            <td class="subtext">{{ i18n.tv(h.aprobadorRol) }}</td>
+            <td class="font-mono">{{ h.matriculaFirma || '--' }}</td>
+            <td class="subtext">{{ h.comentarioHumano }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </ng-container>
+
+  <!-- SUBTAB 2: BENCHMARK COMPARATIVO VS SIN IA -->
+  <ng-container *ngIf="subtabIa() === 'benchmark' && store.benchmarkIa(); let b">
+    <div class="kpi-cards-4">
+      <div class="summary-card">
+        <span class="lbl">{{ i18n.t('ia.benchCases') }}</span>
+        <span class="val font-mono">{{ b.totalCasosPrueba }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="lbl">{{ i18n.t('ia.benchFpRed') }}</span>
+        <span class="val font-mono emerald">-{{ b.metricas.impactoComparativo.reduccionFalsosPositivosPct }}%</span>
+      </div>
+      <div class="summary-card">
+        <span class="lbl">{{ i18n.t('ia.benchWater') }}</span>
+        <span class="val font-mono emerald">{{ b.metricas.impactoComparativo.ahorroAguaM3 }} m3 ({{ b.metricas.impactoComparativo.ahorroAguaPct }}%)</span>
+      </div>
+      <div class="summary-card">
+        <span class="lbl">{{ i18n.t('ia.benchCost') }}</span>
+        <span class="val font-mono">Bs. {{ b.metricas.impactoComparativo.ahorroCostosBob.toFixed(2) }}</span>
+      </div>
+    </div>
+
+    <div class="sub-header">
+      <span>{{ i18n.t('ia.benchLiveHeader') }}</span>
+    </div>
+    <div class="table-scroll">
+      <table class="tactical-table">
+        <thead>
+          <tr>
+            <th>{{ i18n.t('ia.colApproach') }}</th>
+            <th>{{ i18n.t('ia.colFalsePos') }}</th>
+            <th>{{ i18n.t('ia.colLeadTime') }}</th>
+            <th>{{ i18n.t('ia.colWaterProj') }}</th>
+            <th>{{ i18n.t('ia.colAccuracy') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{{ b.metricas.tradicional.nombre }}</td>
+            <td class="font-mono warn">{{ b.metricas.tradicional.falsosPositivos }} ({{ b.metricas.tradicional.tasaFalsosPositivosPct }}%)</td>
+            <td class="font-mono">{{ i18n.t('ia.reactive') }}</td>
+            <td class="font-mono">{{ b.metricas.tradicional.aguaProyectadaM3 }} m3</td>
+            <td class="font-mono">{{ b.metricas.tradicional.precisionEstimadaPct }}%</td>
+          </tr>
+          <tr class="row-highlight">
+            <td class="emerald"><strong>{{ b.metricas.vitisenseIa.nombre }}</strong></td>
+            <td class="font-mono emerald">{{ b.metricas.vitisenseIa.falsosPositivos }} ({{ b.metricas.vitisenseIa.tasaFalsosPositivosPct }}%)</td>
+            <td class="font-mono emerald">{{ b.metricas.vitisenseIa.anticipacionHoras }} {{ i18n.t('ia.predictive') }}</td>
+            <td class="font-mono emerald">{{ b.metricas.vitisenseIa.aguaProyectadaM3 }} m3</td>
+            <td class="font-mono emerald"><strong>{{ b.metricas.vitisenseIa.precisionEstimadaPct }}%</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sub-header" style="margin-top: 16px">
+      <span>{{ i18n.t('ia.benchParcelHeader') }}</span>
+    </div>
+    <div class="table-scroll">
+      <table class="tactical-table">
+        <thead>
+          <tr>
+            <th>{{ i18n.t('ia.colParcelGrape') }}</th>
+            <th>{{ i18n.t('ia.colObsMoist') }}</th>
+            <th>{{ i18n.t('ia.colStaticThresh') }}</th>
+            <th>{{ i18n.t('ia.colIaThresh') }}</th>
+            <th>{{ i18n.t('ia.colWithoutAi') }}</th>
+            <th>{{ i18n.t('ia.colWithAi') }}</th>
+            <th>{{ i18n.t('ia.colEvidence') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let c of b.casosEvaluadosPorParcela">
+            <td><strong>{{ c.parcela }}</strong> <small class="subtext">({{ i18n.tv(c.fenologia) }})</small></td>
+            <td class="font-mono">{{ c.humedadObservadaPct }}%</td>
+            <td class="font-mono">{{ c.umbralEstaticoPct }}%</td>
+            <td class="font-mono emerald">{{ c.umbralIaRdiPct }}%</td>
+            <td>{{ c.decisionTradicional }}</td>
+            <td class="emerald">{{ c.decisionVitiSenseIa }}</td>
+            <td class="subtext">{{ c.ventajaIa }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </ng-container>
+
+  <!-- SUBTAB 3: MATRIZ IA VS NO-IA + ETICA -->
+  <ng-container *ngIf="subtabIa() === 'etica' && store.benchmarkIa(); let b">
+    <div class="sub-header">
+      <span>{{ i18n.t('ia.matrixHeader') }}</span>
+    </div>
+    <div class="table-scroll">
+      <table class="tactical-table">
+        <thead>
+          <tr>
+            <th>{{ i18n.t('ia.colModule') }}</th>
+            <th>{{ i18n.t('ia.colUsesAi') }}</th>
+            <th>{{ i18n.t('ia.colTechnique') }}</th>
+            <th>{{ i18n.t('ia.colJustification') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let m of b.matrizArquitecturaIa">
+            <td><strong>{{ m.modulo }}</strong></td>
+            <td>
+              <span class="pill" [class.emerald-pill]="m.usaIa" [class.muted]="!m.usaIa">
+                {{ m.usaIa ? i18n.t('ia.withAiBadge') : i18n.t('ia.deterministicBadge') }}
+              </span>
+            </td>
+            <td class="font-mono">{{ m.tecnica }}</td>
+            <td class="subtext">{{ m.justificacion }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sub-header" style="margin-top: 16px">
+      <span>{{ i18n.t('ia.ethicsHeader') }}</span>
+    </div>
+    <div class="ethics-grid">
+      <div class="ethics-card" *ngFor="let e of b.verificacionEtica">
+        <div class="ethics-top">
+          <strong>{{ e.pilar }}</strong>
+          <span class="pill emerald-pill">{{ e.estado }}</span>
+        </div>
+        <p class="subtext">{{ e.detalle }}</p>
+      </div>
+    </div>
+  </ng-container>
+</section>
+
+<!-- ====================================================================== -->
+<!-- MODULO 1: INFRAESTRUCTURA, GATEWAYS E IPS (PLUG & PLAY + OFFLINE)      -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'infra' && auth.canAccessInfra()">
+  <div class="sheet-handle"></div>
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">{{ i18n.t('infra.badge') }}</span>
+      <h2>{{ i18n.t('infra.title') }}</h2>
+      <p class="subtext">{{ i18n.t('infra.subtitle') }}</p>
+    </div>
+    <button class="btn-close" aria-label="Close" (click)="alternarVista('infra')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+  </div>
+
+  <div class="subtab-bar">
+    <button [class.active]="subtabInfra() === 'gateways'" (click)="subtabInfra.set('gateways')">{{ i18n.t('infra.tabGateways') }}</button>
+    <button [class.active]="subtabInfra() === 'nodos'" (click)="subtabInfra.set('nodos')">{{ i18n.t('infra.tabNodes') }}</button>
+    <button [class.active]="subtabInfra() === 'tickets'" (click)="subtabInfra.set('tickets')">
+      {{ i18n.t('soporte.tabTickets') }} ({{ store.ticketsAbiertos().length }})
+    </button>
+  </div>
+
+  <!-- SUBTAB GATEWAYS E IPS -->
+  <ng-container *ngIf="subtabInfra() === 'gateways'">
+    <div class="action-strip" *ngIf="auth.canManageInfra()">
+      <button class="btn-primary-action" (click)="abrirNuevoGateway()">+ {{ i18n.t('infra.addGateway') }}</button>
+    </div>
+
+    <!-- Form Gateway -->
+    <form class="inline-form-card" *ngIf="mostrarFormGateway()" (ngSubmit)="guardarGateway()">
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('infra.gwCode') }}</label>
+          <input type="text" [(ngModel)]="gwCodigo" name="gwCod" [disabled]="editGatewayId !== null" required />
+        </div>
+        <div class="form-group" style="flex: 2">
+          <label>{{ i18n.t('infra.gwLoc') }}</label>
+          <input type="text" [(ngModel)]="gwUbicacion" name="gwUbi" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.gwIp') }}</label>
+          <input type="text" [(ngModel)]="gwIp" name="gwIp" placeholder="192.168.1.50" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.gwPort') }}</label>
+          <input type="number" [(ngModel)]="gwPuerto" name="gwPort" required />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('infra.gwMode') }}</label>
+          <select [(ngModel)]="gwModo" name="gwModo">
+            <option value="PushDesdeGateway">{{ i18n.t('infra.gwModePush') }}</option>
+            <option value="PollingHaciaIp">{{ i18n.t('infra.gwModePoll') }}</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.gwInterval') }}</label>
+          <input type="number" [(ngModel)]="gwIntervalo" name="gwInt" />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('common.status') }}</label>
+          <select [(ngModel)]="gwEstado" name="gwEst">
+            <option value="EnLinea">{{ i18n.tv('EnLinea') }}</option>
+            <option value="OfflineBuffer">{{ i18n.tv('OfflineBuffer') }}</option>
+            <option value="Desconectado">{{ i18n.tv('Desconectado') }}</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>{{ i18n.t('infra.gwNotes') }}</label>
+        <input type="text" [(ngModel)]="gwNotas" name="gwNotas" [placeholder]="i18n.t('infra.gwNotesPh')" />
+      </div>
+      <div class="modal-buttons">
+        <button type="button" class="btn-secondary" (click)="mostrarFormGateway.set(false)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action">{{ i18n.t('common.save') }}</button>
+      </div>
+    </form>
+
+    <div class="gw-grid">
+      <article class="gw-card" *ngFor="let gw of store.gateways()">
+        <div class="gw-top">
+          <div>
+            <span class="code-tag font-mono">{{ gw.codigoGateway }}</span>
+            <h4 style="margin-top: 4px">{{ gw.nombreUbicacion }}</h4>
+          </div>
+          <span class="pill" [class.emerald-pill]="gw.estado === 'EnLinea'" [class.warn-pill]="gw.estado === 'OfflineBuffer'" [class.red-pill]="gw.estado === 'Desconectado'">
+            {{ i18n.tv(gw.estado) }}
+          </span>
+        </div>
+
+        <div class="gw-specs font-mono">
+          <div><span class="lbl">{{ i18n.t('infra.ipLocal') }}:</span> {{ gw.direccionIpLocal }}:{{ gw.puertoHttp }}</div>
+          <div><span class="lbl">{{ i18n.t('infra.mode') }}:</span> {{ gw.modoComunicacion }}</div>
+          <div><span class="lbl">{{ i18n.t('infra.interval') }}:</span> {{ gw.intervaloSincronizacionMin }} min</div>
+          <div><span class="lbl">{{ i18n.t('infra.lastSync') }}:</span> {{ formatearFecha(gw.ultimaConexionUtc) }}</div>
+          <div class="apikey-line"><span class="lbl">X-GATEWAY-APIKEY:</span> {{ gw.apiKey }}</div>
+        </div>
+        <p class="subtext" *ngIf="gw.notasTecnicas">{{ gw.notasTecnicas }}</p>
+
+        <div class="gw-actions" *ngIf="auth.canManageInfra()">
+          <button class="btn-secondary" (click)="editarGateway(gw)">{{ i18n.t('common.edit') }}</button>
+          <button class="btn-secondary" (click)="probarGateway(gw)">{{ i18n.t('infra.testLink') }}</button>
+          <button class="btn-secondary" (click)="store.rotarApiKey(gw)">{{ i18n.t('infra.rotateKey') }}</button>
+          <button class="btn-primary-action" (click)="store.sincronizarBufferOfflineDemo(gw)">{{ i18n.t('infra.simOffline') }}</button>
+        </div>
+      </article>
+    </div>
+
+    <!-- Diagnostico + Snippet C++ -->
+    <div class="diag-box" *ngIf="diagnosticoGw(); let d">
+      <div class="panel-header" style="margin-bottom: 8px">
+        <div>
+          <span class="badge-mini">{{ i18n.t('infra.firmwareHeader') }} · {{ d.gatewayId }}</span>
+          <p class="subtext">{{ d.diagnostico }}</p>
+        </div>
+        <button class="btn-close" (click)="diagnosticoGw.set(null)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <pre class="code-snippet font-mono">{{ d.snippetEsp32 }}</pre>
+    </div>
+  </ng-container>
+
+  <!-- SUBTAB CRUD NODOS ESP32 -->
+  <ng-container *ngIf="subtabInfra() === 'nodos'">
+    <div class="action-strip" *ngIf="auth.canManageInfra()">
+      <button class="btn-primary-action" (click)="abrirNuevoNodo()">+ {{ i18n.t('infra.addNode') }}</button>
+    </div>
+
+    <form class="inline-form-card" *ngIf="mostrarFormNodo()" (ngSubmit)="guardarNodo()">
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('infra.nodeCode') }}</label>
+          <input type="text" [(ngModel)]="nodoCodigo" name="nCod" placeholder="V-13" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.nodeLevel') }}</label>
+          <input type="number" min="1" max="4" [(ngModel)]="nodoNivel" name="nNiv" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.nodeParent') }}</label>
+          <select [(ngModel)]="nodoPadreId" name="nPad">
+            <option [ngValue]="null">{{ i18n.t('infra.centralGw') }}</option>
+            <option *ngFor="let np of store.nodos()" [value]="np.id">{{ np.codigoNodo }} (N{{ np.nivelCascada }})</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.nodeState') }}</label>
+          <select [(ngModel)]="nodoEstado" name="nEst">
+            <option value="Activo">{{ i18n.tv('Activo') }}</option>
+            <option value="DeepSleep">{{ i18n.tv('DeepSleep') }}</option>
+            <option value="EnMantenimiento">{{ i18n.tv('EnMantenimiento') }}</option>
+            <option value="Reemplazado">{{ i18n.tv('Reemplazado') }}</option>
+            <option value="PerdidaSincronia">{{ i18n.tv('PerdidaSincronia') }}</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('infra.nodeX') }}</label>
+          <input type="number" [(ngModel)]="nodoX" name="nX" />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.nodeZ') }}</label>
+          <input type="number" [(ngModel)]="nodoZ" name="nZ" />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('infra.nodeSleep') }}</label>
+          <input type="number" [(ngModel)]="nodoSleep" name="nSleep" />
+        </div>
+        <div class="form-group checkbox-group">
+          <label>
+            <input type="checkbox" [(ngModel)]="nodoMq2" name="nMq2" />
+            {{ i18n.t('infra.nodeMq2') }}
+          </label>
+        </div>
+      </div>
+      <div class="modal-buttons">
+        <button type="button" class="btn-secondary" (click)="mostrarFormNodo.set(false)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action">{{ i18n.t('common.save') }}</button>
+      </div>
+    </form>
+
+    <div class="table-scroll">
+      <table class="tactical-table">
+        <thead>
+          <tr>
+            <th>{{ i18n.t('common.code') }}</th>
+            <th>{{ i18n.t('red.colLevel') }}</th>
+            <th>{{ i18n.t('infra.colParent') }}</th>
+            <th>{{ i18n.t('infra.colPos3d') }}</th>
+            <th>MQ-2</th>
+            <th>{{ i18n.t('infra.colBattery') }}</th>
+            <th>{{ i18n.t('common.status') }}</th>
+            <th *ngIf="auth.canManageInfra()">{{ i18n.t('common.actions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let n of store.nodos()">
+            <td class="font-mono emerald"><strong>{{ n.codigoNodo }}</strong></td>
+            <td class="font-mono">N{{ n.nivelCascada }}</td>
+            <td class="font-mono">{{ n.nodoPadreCodigo || '--' }}</td>
+            <td class="font-mono">({{ n.posicionX3D }}, {{ n.posicionZ3D }})</td>
+            <td>{{ n.tieneSensorHumoMq2 ? i18n.t('common.yes') : i18n.t('common.no') }}</td>
+            <td class="font-mono">{{ n.porcentajeBateria }}%</td>
+            <td><span class="pill" [ngClass]="'st-' + n.estado.toLowerCase()">{{ i18n.tv(n.estado) }}</span></td>
+            <td *ngIf="auth.canManageInfra()" class="table-actions">
+              <button class="btn-xs" (click)="editarNodo(n)">{{ i18n.t('common.edit') }}</button>
+              <button class="btn-xs danger" *ngIf="auth.isSoporte() && n.nivelCascada > 0" (click)="store.eliminarNodo(n)">{{ i18n.t('common.delete') }}</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </ng-container>
+
+  <!-- SUBTAB 3: BANDEJA DE TICKETS DE SOPORTE HARDWARE (PROVEEDOR VITISENSE) -->
+  <ng-container *ngIf="subtabInfra() === 'tickets'">
+    <div class="sub-header">
+      <span>{{ i18n.t('soporte.inboxTitle') }} ({{ store.ticketsSoporte().length }})</span>
+      <button class="btn-secondary" (click)="abrirModalSoporte('GW-01')">+ {{ i18n.t('soporte.reportShort') }}</button>
+    </div>
+
+    <div class="empty-state" *ngIf="store.ticketsSoporte().length === 0">
+      {{ i18n.t('soporte.empty') }}
+    </div>
+
+    <div class="ticket-list">
+      <article class="ticket-card" *ngFor="let tk of store.ticketsSoporte()" [class.resolved]="tk.estado === 'Resuelto'">
+        <div class="ticket-top">
+          <div class="order-tags">
+            <span class="code-tag font-mono">{{ tk.codigoTicket }}</span>
+            <span class="code-tag font-mono emerald">{{ tk.codigoDispositivo }}</span>
+            <span class="pill" [class.warn-pill]="tk.estado === 'Abierto'" [class.emerald-pill]="tk.estado === 'Resuelto'">
+              {{ i18n.tv(tk.estado) }}
+            </span>
+            <span class="pill">{{ i18n.tv(tk.tipoFalla) }}</span>
+          </div>
+          <span class="subtext font-mono">{{ formatearFecha(tk.fechaUtc) }}</span>
+        </div>
+
+        <p class="order-desc">{{ tk.descripcion }}</p>
+        <div class="subtext">
+          <strong>{{ i18n.t('soporte.reportedBy') }}:</strong> {{ tk.reportadoPor }} ({{ i18n.tv(tk.rolReportante) }})
+        </div>
+
+        <div class="ticket-resolve-bar" *ngIf="tk.estado === 'Abierto' && auth.canResolveSupport()">
+          <input
+            type="text"
+            class="hitl-input"
+            [(ngModel)]="notasResolucionTicket[tk.id]"
+            [name]="'tkNote-' + tk.id"
+            [placeholder]="i18n.t('soporte.resolvePh')" />
+          <button class="btn-primary-action" (click)="resolverTicket(tk)">{{ i18n.t('soporte.resolveBtn') }}</button>
+        </div>
+
+        <div class="subtext emerald" *ngIf="tk.estado === 'Resuelto'">
+          <strong>{{ i18n.t('soporte.resolvedBy') }}:</strong> {{ tk.resueltoPor }} · {{ tk.notasResolucion }}
+        </div>
+      </article>
+    </div>
+  </ng-container>
+</section>
+
+<!-- ====================================================================== -->
+<!-- CONTROL DE LABORES Y RIEGO                                             -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'labores'">
+  <div class="sheet-handle"></div>
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">{{ i18n.t('labores.badge') }}</span>
+      <h2>{{ i18n.t('labores.title') }}</h2>
+      <p class="subtext">{{ i18n.t('labores.subtitle') }} · {{ i18n.t('operarios.rosterCount') }}: {{ store.operarios().length }}</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn-primary-action" *ngIf="auth.canManageInsumos()" (click)="abrirModalOperario()">+ {{ i18n.t('operarios.newBtn') }}</button>
+      <button class="btn-close" aria-label="Close" (click)="alternarVista('labores')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+
   <div class="irrigation-grid">
-    <div class="irrigation-card" *ngFor="let hp of store.humedadParcelas()" [class.risk]="hp.enRiesgo">
-      <div class="ic-header">
+    <div class="irrigation-card" *ngFor="let hp of store.humedadParcelas(); trackBy: trackByHumedadParcela" [class.risk]="hp.enRiesgo">
+      <div class="ic-top">
         <span class="ic-name">{{ hp.parcela.nombre }}</span>
         <span class="ic-variety">{{ hp.parcela.variedadUva }} ({{ hp.parcela.hectareas }} ha)</span>
       </div>
       <div class="ic-metrics">
         <div>
-          <span class="lbl">HUMEDAD ACTUAL</span>
-          <span class="val cyan">{{ hp.humedadPct !== null ? hp.humedadPct.toFixed(1) + '%' : 'S/D' }}</span>
+          <span class="lbl">{{ i18n.t('labores.moisture') }}</span>
+          <span class="val font-mono emerald">{{ hp.humedadPct !== null ? hp.humedadPct.toFixed(1) + '%' : '--' }}</span>
         </div>
         <div>
-          <span class="lbl">UMBRAL MÍNIMO</span>
-          <span class="val">{{ hp.parcela.umbralHumedadMinPct }}%</span>
+          <span class="lbl">{{ i18n.t('labores.threshold') }}</span>
+          <span class="val font-mono">{{ hp.parcela.umbralHumedadMinPct }}%</span>
         </div>
         <div>
-          <span class="lbl">DÉFICIT</span>
-          <span class="val" [class.red]="hp.deficitPct > 0">{{ hp.deficitPct.toFixed(1) }}%</span>
+          <span class="lbl">{{ i18n.t('labores.deficit') }}</span>
+          <span class="val font-mono" [class.red]="hp.deficitPct > 0">{{ hp.deficitPct.toFixed(1) }}%</span>
         </div>
       </div>
       <div class="ic-recommendation">
-        <span class="rec-title">{{ hp.enRiesgo ? 'RECOMENDACIÓN: RIEGO REQUERIDO' : 'ESTADO HÍDRICO SALUDABLE' }}</span>
+        <span class="rec-title">{{ hp.enRiesgo ? i18n.t('labores.reqIrrigation') : i18n.t('labores.healthyWater') }}</span>
         <span class="rec-details" *ngIf="hp.enRiesgo">
-          Aplicar <strong>{{ hp.volumenM3.toFixed(0) }} m³</strong> vía goteo autocompensante (~{{ hp.horasGoteo.toFixed(1) }} horas a 8 m³/h·ha).
+          {{ i18n.t('labores.applyWater') }} {{ hp.volumenM3.toFixed(0) }} m3 (~{{ hp.horasGoteo.toFixed(1) }} {{ i18n.t('labores.dripHours') }}).
         </span>
+      </div>
+      <div class="umbral-edit-row" *ngIf="auth.canManageInsumos()">
+        <ng-container *ngIf="editUmbralParcelaId() !== hp.parcela.id; else editUmbralInline">
+          <button type="button" class="btn-mini" (click)="iniciarEdicionUmbral(hp.parcela)">
+            {{ i18n.t('parcelas.editThreshold') }}
+          </button>
+        </ng-container>
+        <ng-template #editUmbralInline>
+          <input type="number" min="10" max="90" step="0.5" [(ngModel)]="umbralEditValor" class="umbral-input font-mono" />
+          <button type="button" class="btn-mini btn-mini-primary" (click)="guardarUmbralParcela(hp.parcela)">{{ i18n.t('parcelas.saveThreshold') }}</button>
+          <button type="button" class="btn-mini" (click)="cancelarEdicionUmbral()">{{ i18n.t('common.cancel') }}</button>
+        </ng-template>
       </div>
     </div>
   </div>
 
-  <!-- Formulario de Registro Rápido de Labor -->
   <div class="labor-form-section">
     <div class="sub-header">
-      <span>REGISTRO RÁPIDO DE LABOR DE CAMPO (DESCUENTO AUTOMÁTICO DE STOCK)</span>
+      <span>{{ i18n.t('labores.quickFormTitle') }}</span>
     </div>
-    <form class="tactical-form" (ngSubmit)="registrarLabor()">
+    <form class="tactical-form" *ngIf="auth.canRegisterLabor(); else noLaborPrivilege" (ngSubmit)="registrarLabor()">
       <div class="form-row">
         <div class="form-group">
-          <label>PARCELA</label>
+          <label>{{ i18n.t('common.parcel') }}</label>
           <select [(ngModel)]="nuevaLaborParcelaId" name="parcelaId" required>
             <option *ngFor="let p of store.parcelas()" [value]="p.id">{{ p.nombre }} ({{ p.variedadUva }})</option>
           </select>
         </div>
         <div class="form-group">
-          <label>OPERARIO RESPONSABLE</label>
+          <label>{{ i18n.t('common.worker') }}</label>
           <select [(ngModel)]="nuevaLaborOperarioId" name="operarioId" required>
             <option *ngFor="let o of store.operarios()" [value]="o.id">{{ o.nombre }} ({{ o.cargo }})</option>
           </select>
         </div>
         <div class="form-group">
-          <label>TIPO DE LABOR</label>
+          <label>{{ i18n.t('common.taskType') }}</label>
           <select [(ngModel)]="nuevaLaborTipo" name="tipoLabor">
-            <option value="Riego por Goteo">Riego por Goteo</option>
-            <option value="Fertirriego">Fertirriego</option>
-            <option value="Control Fitosanitario">Control Fitosanitario</option>
-            <option value="Mantenimiento Nodos">Mantenimiento Nodos</option>
+            <option value="Riego por Goteo">{{ i18n.tv('Riego por Goteo') }}</option>
+            <option value="Fertirriego">{{ i18n.tv('Fertirriego') }}</option>
+            <option value="Control Fitosanitario">{{ i18n.tv('Control Fitosanitario') }}</option>
+            <option value="Mantenimiento Nodos">{{ i18n.tv('Mantenimiento Nodos') }}</option>
           </select>
         </div>
         <div class="form-group">
-          <label>HORAS</label>
+          <label>{{ i18n.t('common.hours') }}</label>
           <input type="number" step="0.5" [(ngModel)]="nuevaLaborHoras" name="horas" required />
         </div>
       </div>
 
       <div class="form-row">
-        <div class="form-group">
-          <label>INSUMO AGRÍCOLA (OPCIONAL)</label>
+        <div class="form-group" style="flex: 2">
+          <label>{{ i18n.t('common.inputOpt') }}</label>
           <select [(ngModel)]="nuevaLaborInsumoId" name="insumoId">
-            <option [ngValue]="null">Ninguno / Solo mano de obra</option>
-            <option *ngFor="let i of store.insumos()" [value]="i.id">
-              {{ i.nombre }} (Disp: {{ i.stockActual }} {{ i.unidad }})
-            </option>
+            <option [ngValue]="null">{{ i18n.t('common.noneLaborOnly') }}</option>
+            <option *ngFor="let i of store.insumos()" [value]="i.id">{{ i.nombre }} ({{ i.stockActual }} {{ i.unidad }})</option>
           </select>
         </div>
         <div class="form-group" *ngIf="nuevaLaborInsumoId">
-          <label>CANTIDAD UTILIZADA ({{ insumoSeleccionadoStock()?.unidad || 'U' }})</label>
+          <label>{{ i18n.t('common.qty') }} ({{ insumoSeleccionadoStock()?.unidad || 'U' }})</label>
           <input type="number" step="1" [(ngModel)]="nuevaLaborCantidad" name="cantidadUsada" />
         </div>
-        <div class="form-group cost-preview" *ngIf="nuevaLaborInsumoId">
-          <label>COSTO TOTAL ESTIMADO</label>
-          <span class="cost-val">Bs. {{ costoLaborEstimadoBob().toFixed(2) }}</span>
+        <div class="form-group cost-preview" *ngIf="nuevaLaborInsumoId && auth.canViewCosts()">
+          <label>{{ i18n.t('common.estCost') }}</label>
+          <span class="val font-mono emerald">Bs. {{ costoLaborEstimadoBob().toFixed(2) }}</span>
         </div>
         <div class="form-group submit-group">
-          <button type="submit" class="btn-submit">REGISTRAR LABOR</button>
+          <button type="submit" class="btn-primary-action">{{ i18n.t('labores.register') }}</button>
         </div>
       </div>
     </form>
+    <ng-template #noLaborPrivilege>
+      <div class="role-notice-bar">
+        <span>{{ i18n.t('labores.readOnlyNotice') }}</span>
+      </div>
+    </ng-template>
   </div>
 
-  <!-- Historial Reciente de Labores -->
-  <div class="labor-history-section">
-    <div class="sub-header">
-      <span>HISTORIAL DE LABORES REGISTRADAS</span>
-    </div>
+  <div class="sub-header" style="margin-top: 14px">
+    <span>{{ i18n.t('labores.logTitle') }} ({{ store.labores().length }})</span>
+    <span class="immutable-tag">{{ i18n.t('audit.immutable') }}</span>
+  </div>
+  <div class="table-scroll">
     <table class="tactical-table">
       <thead>
         <tr>
-          <th>FECHA</th>
-          <th>PARCELA</th>
-          <th>OPERARIO</th>
-          <th>LABOR</th>
-          <th>INSUMO USADO</th>
-          <th>COSTO TOTAL</th>
+          <th>{{ i18n.t('audit.colTimestamp') }}</th>
+          <th>{{ i18n.t('common.parcel') }}</th>
+          <th>{{ i18n.t('common.worker') }}</th>
+          <th>{{ i18n.t('common.taskType') }}</th>
+          <th>{{ i18n.t('common.input') }}</th>
+          <th *ngIf="auth.canViewCosts()">{{ i18n.t('common.cost') }}</th>
+          <th>{{ i18n.t('common.audit') }}</th>
         </tr>
       </thead>
       <tbody>
-        <tr *ngFor="let l of store.labores().slice(0, 6)">
+        <tr *ngFor="let l of store.labores().slice(0, 14)">
           <td class="font-mono">{{ formatearFecha(l.fechaUtc) }}</td>
           <td>{{ l.parcelaNombre }}</td>
-          <td>{{ l.operarioNombre }} ({{ l.operarioCargo }})</td>
-          <td class="cyan">{{ l.tipoLabor }}</td>
-          <td>{{ l.insumoNombre ? l.cantidadUsada + ' ' + l.insumoUnidad + ' de ' + l.insumoNombre : 'N/A' }}</td>
-          <td class="font-mono">Bs. {{ l.costoTotalBob.toFixed(2) }}</td>
+          <td>{{ l.operarioNombre }}</td>
+          <td class="emerald">{{ i18n.tv(l.tipoLabor) }}</td>
+          <td>{{ l.insumoNombre ? l.cantidadUsada + ' ' + l.insumoUnidad + ' · ' + l.insumoNombre : i18n.t('common.laborOnly') }}</td>
+          <td class="font-mono" *ngIf="auth.canViewCosts()">Bs. {{ l.costoTotalBob.toFixed(2) }}</td>
+          <td class="subtext">{{ l.usuarioRegistro || '--' }} <span *ngIf="l.usuarioRol">({{ i18n.tv(l.usuarioRol) }})</span></td>
         </tr>
       </tbody>
     </table>
   </div>
 </section>
 
-<!-- 3. INVENTARIO AGRÍCOLA -->
+<!-- ====================================================================== -->
+<!-- INVENTARIO AGRICOLA                                                    -->
+<!-- ====================================================================== -->
 <section class="modal-panel glass-panel" *ngIf="store.vista() === 'inventario'">
+  <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
-      <span class="badge-mini">CONTROL DE ALMACÉN</span>
-      <h2>Inventario Agrícola & Insumos</h2>
-      <p class="subtext">Valorización en Bolivianos (BOB) y control de stock mínimo para operaciones en Tarija.</p>
+      <span class="badge-mini">{{ i18n.t('inv.badge') }}</span>
+      <h2>{{ i18n.t('inv.title') }}</h2>
+      <p class="subtext">{{ i18n.t('inv.subtitle') }}</p>
     </div>
     <div class="header-actions">
-      <button class="btn-primary-action" (click)="abrirModalInsumo()">+ REGISTRAR INSUMO</button>
-      <button class="btn-close" (click)="alternarVista('inventario')">✕</button>
+      <button class="btn-primary-action" *ngIf="auth.canManageInsumos()" (click)="abrirModalInsumo()">+ {{ i18n.t('inv.add') }}</button>
+      <button class="btn-close" aria-label="Close" (click)="alternarVista('inventario')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
   </div>
 
-  <div class="inventory-summary-bar">
-    <div class="inv-kpi">
-      <span class="lbl">TOTAL INSUMOS</span>
-      <span class="val">{{ store.insumos().length }}</span>
+  <div class="kpi-cards-3">
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('inv.total') }}</span>
+      <span class="val font-mono">{{ store.insumos().length }}</span>
     </div>
-    <div class="inv-kpi">
-      <span class="lbl">STOCK CRÍTICO</span>
-      <span class="val" [class.red]="store.insumosCriticos().length > 0">{{ store.insumosCriticos().length }}</span>
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('inv.critical') }}</span>
+      <span class="val font-mono" [class.red]="store.insumosCriticos().length > 0">{{ store.insumosCriticos().length }}</span>
     </div>
-    <div class="inv-kpi">
-      <span class="lbl">VALORIZACIÓN TOTAL</span>
-      <span class="val cyan font-mono">Bs. {{ store.valorInventarioBob().toLocaleString('es-BO', { minimumFractionDigits: 2 }) }}</span>
+    <div class="summary-card" *ngIf="auth.canViewCosts()">
+      <span class="lbl">{{ i18n.t('inv.value') }}</span>
+      <span class="val font-mono emerald">Bs. {{ store.valorInventarioBob().toLocaleString('es-BO', { minimumFractionDigits: 2 }) }}</span>
     </div>
   </div>
 
-  <!-- Cards de Insumos -->
   <div class="insumos-grid">
     <div class="insumo-card" *ngFor="let i of store.insumos()" [class.insumo-low]="i.stockActual <= i.stockMinimo">
       <div class="insumo-header">
-        <span class="insumo-category">{{ i.categoria }}</span>
-        <span class="insumo-alert" *ngIf="i.stockActual <= i.stockMinimo">STOCK CRÍTICO</span>
+        <span class="insumo-category">{{ i18n.tv(i.categoria) }}</span>
+        <span class="pill red-pill" *ngIf="i.stockActual <= i.stockMinimo">{{ i18n.t('inv.critical') }}</span>
       </div>
       <h4 class="insumo-name">{{ i.nombre }}</h4>
       <div class="insumo-numbers">
         <div>
-          <span class="sub">STOCK ACTUAL</span>
-          <span class="amount">{{ i.stockActual }} {{ i.unidad }}</span>
+          <span class="lbl">{{ i18n.t('inv.actual') }}</span>
+          <span class="val font-mono">{{ i.stockActual }} {{ i.unidad }}</span>
         </div>
         <div>
-          <span class="sub">STOCK MÍNIMO</span>
-          <span class="amount">{{ i.stockMinimo }} {{ i.unidad }}</span>
+          <span class="lbl">{{ i18n.t('inv.minimum') }}</span>
+          <span class="val font-mono">{{ i.stockMinimo }} {{ i.unidad }}</span>
         </div>
-        <div>
-          <span class="sub">COSTO UNITARIO</span>
-          <span class="amount font-mono">Bs. {{ i.costoUnitarioBob.toFixed(2) }}</span>
+        <div *ngIf="auth.canViewCosts()">
+          <span class="lbl">{{ i18n.t('inv.unitCost') }}</span>
+          <span class="val font-mono">Bs. {{ i.costoUnitarioBob.toFixed(2) }}</span>
         </div>
       </div>
       <div class="insumo-bar">
@@ -492,104 +1386,369 @@
   </div>
 </section>
 
-<!-- MODAL PARA CREAR INSUMO -->
+<!-- MODAL CREAR INSUMO -->
 <div class="modal-backdrop" *ngIf="mostrarModalInsumo()">
   <div class="modal-card glass-panel">
     <div class="panel-header">
-      <h3>Registrar Nuevo Insumo Agrícola</h3>
-      <button class="btn-close" (click)="mostrarModalInsumo.set(false)">✕</button>
+      <h3>{{ i18n.t('inv.add') }}</h3>
+      <button class="btn-close" (click)="mostrarModalInsumo.set(false)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
     <form class="tactical-form" (ngSubmit)="guardarNuevoInsumo()">
       <div class="form-group">
-        <label>NOMBRE DEL INSUMO</label>
-        <input type="text" [(ngModel)]="nuevoInsumoNombre" name="nNombre" placeholder="ej. Sulfato de Magnesio" required />
+        <label>{{ i18n.t('inv.nameLabel') }}</label>
+        <input type="text" [(ngModel)]="nuevoInsumoNombre" name="nNombre" required />
       </div>
       <div class="form-row">
         <div class="form-group">
-          <label>CATEGORÍA</label>
+          <label>{{ i18n.t('inv.categoryLabel') }}</label>
           <select [(ngModel)]="nuevoInsumoCategoria" name="nCat">
-            <option value="Fertilizante">Fertilizante</option>
-            <option value="Fitosanitario">Fitosanitario</option>
-            <option value="RepuestoRiego">Repuesto Riego</option>
-            <option value="Combustible">Combustible</option>
+            <option value="Fertilizante">{{ i18n.tv('Fertilizante') }}</option>
+            <option value="Fitosanitario">{{ i18n.tv('Fitosanitario') }}</option>
+            <option value="RepuestoRiego">{{ i18n.tv('RepuestoRiego') }}</option>
+            <option value="Combustible">{{ i18n.tv('Combustible') }}</option>
           </select>
         </div>
         <div class="form-group">
-          <label>UNIDAD</label>
-          <input type="text" [(ngModel)]="nuevoInsumoUnidad" name="nUni" placeholder="Kg, L, m" required />
+          <label>{{ i18n.t('inv.unitLabel') }}</label>
+          <input type="text" [(ngModel)]="nuevoInsumoUnidad" name="nUni" required />
         </div>
       </div>
       <div class="form-row">
         <div class="form-group">
-          <label>STOCK INICIAL</label>
+          <label>{{ i18n.t('inv.initStock') }}</label>
           <input type="number" [(ngModel)]="nuevoInsumoStock" name="nStock" required />
         </div>
         <div class="form-group">
-          <label>STOCK MÍNIMO</label>
+          <label>{{ i18n.t('inv.minStock') }}</label>
           <input type="number" [(ngModel)]="nuevoInsumoMinimo" name="nMin" required />
         </div>
         <div class="form-group">
-          <label>COSTO UNITARIO (BS.)</label>
+          <label>{{ i18n.t('inv.costBob') }}</label>
           <input type="number" step="0.1" [(ngModel)]="nuevoInsumoCosto" name="nCosto" required />
         </div>
       </div>
       <div class="modal-buttons">
-        <button type="button" class="btn-cancel" (click)="mostrarModalInsumo.set(false)">CANCELAR</button>
-        <button type="submit" class="btn-submit">GUARDAR INSUMO</button>
+        <button type="button" class="btn-secondary" (click)="mostrarModalInsumo.set(false)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action">{{ i18n.t('common.save') }}</button>
       </div>
     </form>
   </div>
 </div>
 
-<!-- 4. TRAZABILIDAD & LOTES DE COSECHA -->
+<!-- MODAL REGISTRAR OPERARIO DE CAMPO -->
+<div class="modal-backdrop" *ngIf="mostrarModalOperario()">
+  <div class="modal-card glass-panel">
+    <div class="panel-header">
+      <h3>{{ i18n.t('operarios.modalTitle') }}</h3>
+      <button type="button" class="btn-close" (click)="mostrarModalOperario.set(false)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <form class="tactical-form" (ngSubmit)="guardarNuevoOperario()">
+      <div class="form-group">
+        <label>{{ i18n.t('operarios.nameLabel') }}</label>
+        <input type="text" [(ngModel)]="nuevoOperarioNombre" name="opNombre" [placeholder]="i18n.t('operarios.namePh')" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('operarios.ciLabel') }}</label>
+          <input type="text" [(ngModel)]="nuevoOperarioCi" name="opCi" [placeholder]="i18n.t('operarios.ciPh')" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('operarios.roleLabel') }}</label>
+          <select [(ngModel)]="nuevoOperarioCargo" name="opCargo">
+            <option value="Regador">Regador</option>
+            <option value="Podador">Podador</option>
+            <option value="Tractorista Fitosanitario">Tractorista Fitosanitario</option>
+            <option value="Agrónomo de Campo">Agrónomo de Campo</option>
+            <option value="Encargado de Riego">Encargado de Riego</option>
+            <option value="Enólogo">Enólogo</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-buttons">
+        <button type="button" class="btn-secondary" (click)="mostrarModalOperario.set(false)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action">{{ i18n.t('common.save') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ====================================================================== -->
+<!-- TRAZABILIDAD Y LOTES DE COSECHA                                        -->
+<!-- ====================================================================== -->
 <section class="modal-panel glass-panel" *ngIf="store.vista() === 'lotes'">
+  <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
-      <span class="badge-mini">CONTROL ENOLÓGICO</span>
-      <h2>Trazabilidad & Lotes de Cosecha</h2>
-      <p class="subtext">Seguimiento de maduración, Grados Brix (°Bx) y proyección de cosecha en Tarija.</p>
+      <span class="badge-mini">{{ i18n.t('lotes.badge') }}</span>
+      <h2>{{ i18n.t('lotes.title') }}</h2>
+      <p class="subtext">{{ i18n.t('lotes.subtitle') }}</p>
     </div>
-    <button class="btn-close" (click)="alternarVista('lotes')">✕</button>
+    <div class="header-actions">
+      <button type="button" class="btn-primary-action" *ngIf="auth.canManageInsumos()" (click)="abrirNuevoLote()">+ {{ i18n.t('lotes.newBtn') }}</button>
+      <button class="btn-close" aria-label="Close" (click)="alternarVista('lotes')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
   </div>
 
   <div class="lotes-grid">
     <div class="lote-card" *ngFor="let l of store.lotes()">
       <div class="lote-top">
-        <span class="lote-code font-mono">{{ l.codigoLote }}</span>
-        <span class="lote-pheno" [class.pheno-ready]="l.estadoFenologico === 'ListoCosecha'">
-          {{ l.estadoFenologico }}
-        </span>
+        <span class="code-tag font-mono">{{ l.codigoLote }}</span>
+        <span class="pill" [class.emerald-pill]="l.estadoFenologico === 'ListoCosecha'">{{ i18n.tv(l.estadoFenologico) }}</span>
       </div>
-      <h3 class="lote-parcel">{{ l.parcelaNombre }}</h3>
-      <p class="lote-variety">Variedad: <strong class="cyan">{{ l.variedadUva }}</strong></p>
-
-      <div class="brix-indicator">
-        <div class="brix-circle">
-          <span class="brix-value font-mono">{{ l.gradosBrixActuales.toFixed(1) }}</span>
-          <span class="brix-unit">°BRIX</span>
+      <h4 style="margin-top: 8px">{{ l.parcelaNombre }}</h4>
+      <p class="subtext">{{ l.variedadUva }}</p>
+      <div class="brix-row">
+        <div class="brix-box">
+          <span class="brix-val font-mono">{{ l.gradosBrixActuales.toFixed(1) }}</span>
+          <span class="lbl">BRIX</span>
         </div>
-        <div class="brix-meta">
-          <span class="meta-label">RENDIMIENTO ESTIMADO</span>
-          <span class="meta-val font-mono">{{ l.rendimientoEstimadoKg.toLocaleString('es-BO') }} Kg</span>
-          <span class="meta-target">
-            {{ l.gradosBrixActuales >= 23 ? 'Objetivo Vinos Gran Reserva cumplido' : 'En proceso de acumulación de azúcares' }}
-          </span>
+        <div>
+          <span class="lbl">{{ i18n.t('lotes.estYield') }}</span>
+          <div class="val font-mono">{{ l.rendimientoEstimadoKg.toLocaleString('es-BO') }} Kg</div>
+          <span class="subtext">{{ l.gradosBrixActuales >= 23 ? i18n.t('lotes.reserveReady') : i18n.t('lotes.accumulating') }}</span>
         </div>
+      </div>
+      <div class="lote-actions" *ngIf="auth.canManageInsumos()">
+        <button type="button" class="btn-mini btn-mini-primary" (click)="editarLote(l)">{{ i18n.t('lotes.editBtn') }}</button>
+        <button type="button" class="btn-mini btn-mini-danger" (click)="eliminarLote(l)">{{ i18n.t('lotes.deleteBtn') }}</button>
       </div>
     </div>
   </div>
 </section>
 
-<!-- TOASTS TÁCTICOS (Inferior Derecha) -->
+<!-- MODAL CREAR / ACTUALIZAR LOTE BRIX -->
+<div class="modal-backdrop" *ngIf="mostrarModalLote()">
+  <div class="modal-card glass-panel">
+    <div class="panel-header">
+      <h3>{{ editLoteId ? i18n.t('lotes.modalEditTitle') : i18n.t('lotes.modalCreateTitle') }}</h3>
+      <button type="button" class="btn-close" (click)="mostrarModalLote.set(false)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <form class="tactical-form" (ngSubmit)="guardarLote()">
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('lotes.codeLabel') }}</label>
+          <input type="text" [(ngModel)]="loteCodigo" name="lCodigo" [placeholder]="i18n.t('lotes.codePh')" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('lotes.parcelLabel') }}</label>
+          <select [(ngModel)]="loteParcelaId" name="lParcela" required>
+            <option *ngFor="let p of store.parcelas()" [value]="p.id">{{ p.nombre }} ({{ p.variedadUva }})</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('lotes.brixLabel') }}</label>
+          <input type="number" step="0.1" min="0" max="40" [(ngModel)]="loteBrix" name="lBrix" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('lotes.yieldLabel') }}</label>
+          <input type="number" step="100" min="0" [(ngModel)]="loteRendimiento" name="lRend" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('lotes.phenologyLabel') }}</label>
+          <select [(ngModel)]="loteFenologia" name="lFeno" required>
+            <option value="Envero">{{ i18n.tv('Envero') }}</option>
+            <option value="Maduración">{{ i18n.tv('Maduración') }}</option>
+            <option value="ListoCosecha">{{ i18n.tv('ListoCosecha') }}</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-buttons">
+        <button type="button" class="btn-secondary" (click)="mostrarModalLote.set(false)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action">{{ i18n.t('common.save') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ====================================================================== -->
+<!-- MODULO 3C: IMPACTO, COSTOS Y SOSTENIBILIDAD (CRITERIOS C Y F)          -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'impacto' && auth.canViewCosts()">
+  <div class="sheet-handle"></div>
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">{{ i18n.t('impacto.badge') }}</span>
+      <h2>{{ i18n.t('impacto.title') }}</h2>
+      <p class="subtext">{{ i18n.t('impacto.subtitle') }}</p>
+    </div>
+    <button class="btn-close" aria-label="Close" (click)="alternarVista('impacto')">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Simulador interactivo de escala de bodega -->
+  <div class="roi-slider-box">
+    <div class="roi-slider-top">
+      <span class="lbl">{{ i18n.t('impacto.sliderLabel') }}</span>
+      <span class="val font-mono emerald">{{ hectareasSimuladas() }} {{ i18n.t('impacto.hectaresUnit') }} ({{ roiCalculado().nodosEstimados }} {{ i18n.t('impacto.nodesUnit') }})</span>
+    </div>
+    <input
+      type="range"
+      min="5"
+      max="60"
+      step="0.5"
+      [ngModel]="hectareasSimuladas()"
+      (ngModelChange)="hectareasSimuladas.set($event)"
+      class="tactical-range" />
+  </div>
+
+  <div class="kpi-cards-4">
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('impacto.hwInvest') }}</span>
+      <span class="val font-mono">USD {{ roiCalculado().inversionHardwareUsd }}</span>
+      <span class="subtext font-mono">Bs. {{ roiCalculado().inversionHardwareBob.toLocaleString('es-BO') }}</span>
+    </div>
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('impacto.waterSaved') }}</span>
+      <span class="val font-mono emerald">{{ roiCalculado().aguaAhorradaAnualM3.toLocaleString('es-BO') }} m3</span>
+      <span class="subtext">{{ i18n.t('impacto.waterSub') }}</span>
+    </div>
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('impacto.opSaved') }}</span>
+      <span class="val font-mono emerald">Bs. {{ roiCalculado().ahorroAnualTotalBob.toLocaleString('es-BO') }}</span>
+      <span class="subtext">{{ i18n.t('impacto.opSub') }}</span>
+    </div>
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('impacto.roi') }}</span>
+      <span class="val font-mono">{{ roiCalculado().retornoMeses }} {{ i18n.t('impacto.months') }}</span>
+      <span class="subtext">{{ i18n.t('impacto.protectedCrop') }}: USD {{ roiCalculado().valorCultivoProtegidoUsd.toLocaleString('en-US') }}</span>
+    </div>
+  </div>
+
+  <div class="sub-header">
+    <span>{{ i18n.t('impacto.bomHeader') }}</span>
+  </div>
+  <div class="table-scroll">
+    <table class="tactical-table">
+      <thead>
+        <tr>
+          <th>{{ i18n.t('impacto.colComp') }}</th>
+          <th>{{ i18n.t('impacto.colSpec') }}</th>
+          <th>{{ i18n.t('impacto.colUnitCost') }}</th>
+          <th>{{ i18n.t('impacto.colSust') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>{{ i18n.t('impacto.bom1Name') }}</strong></td>
+          <td>{{ i18n.t('impacto.bom1Spec') }}</td>
+          <td class="font-mono">USD 26 (Bs. 181)</td>
+          <td class="subtext">{{ i18n.t('impacto.bom1Sust') }}</td>
+        </tr>
+        <tr>
+          <td><strong>{{ i18n.t('impacto.bom2Name') }}</strong></td>
+          <td>{{ i18n.t('impacto.bom2Spec') }}</td>
+          <td class="font-mono">+USD 4 (Bs. 28)</td>
+          <td class="subtext">{{ i18n.t('impacto.bom2Sust') }}</td>
+        </tr>
+        <tr>
+          <td><strong>{{ i18n.t('impacto.bom3Name') }}</strong></td>
+          <td>{{ i18n.t('impacto.bom3Spec') }}</td>
+          <td class="font-mono">USD 38 (Bs. 265)</td>
+          <td class="subtext">{{ i18n.t('impacto.bom3Sust') }}</td>
+        </tr>
+        <tr>
+          <td><strong>{{ i18n.t('impacto.bom4Name') }}</strong></td>
+          <td>{{ i18n.t('impacto.bom4Spec') }}</td>
+          <td class="font-mono emerald">{{ i18n.t('impacto.bom4Cost') }}</td>
+          <td class="subtext">{{ i18n.t('impacto.bom4Sust') }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="sub-header" style="margin-top: 16px">
+    <span>{{ i18n.t('impacto.adoptHeader') }}</span>
+  </div>
+  <div class="ethics-grid">
+    <div class="ethics-card">
+      <strong>{{ i18n.t('impacto.adopt1Title') }}</strong>
+      <p class="subtext">{{ i18n.t('impacto.adopt1Desc') }}</p>
+    </div>
+    <div class="ethics-card">
+      <strong>{{ i18n.t('impacto.adopt2Title') }}</strong>
+      <p class="subtext">{{ i18n.t('impacto.adopt2Desc') }}</p>
+    </div>
+  </div>
+</section>
+
+<!-- MODAL REPORTAR FALLA DE HARDWARE A SOPORTE VITISENSE -->
+<div class="modal-backdrop" *ngIf="mostrarModalSoporte()">
+  <div class="modal-card glass-panel">
+    <div class="panel-header">
+      <div>
+        <span class="badge-mini">B2B SUPPORT BRIDGE</span>
+        <h3>{{ i18n.t('soporte.modalTitle') }}</h3>
+      </div>
+      <button class="btn-close" (click)="mostrarModalSoporte.set(false)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <form class="tactical-form" (ngSubmit)="enviarTicketSoporte()">
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('soporte.device') }}</label>
+          <select [(ngModel)]="soporteDispositivo" name="supDev">
+            <option *ngFor="let g of store.gateways()" [value]="g.codigoGateway">{{ g.codigoGateway }} ({{ g.nombreUbicacion }})</option>
+            <option *ngFor="let n of store.nodosCampo()" [value]="n.codigoNodo">{{ n.codigoNodo }} (N{{ n.nivelCascada }} · {{ n.porcentajeBateria }}%)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('soporte.faultType') }}</label>
+          <select [(ngModel)]="soporteTipoFalla" name="supFault">
+            <option value="BateriaDegradada">{{ i18n.tv('BateriaDegradada') }}</option>
+            <option value="SinRespuesta">{{ i18n.tv('SinRespuesta') }}</option>
+            <option value="SensorDescalibrado">{{ i18n.tv('SensorDescalibrado') }}</option>
+            <option value="DanoFisico">{{ i18n.tv('DanoFisico') }}</option>
+            <option value="AlertaFalsaMQ2">{{ i18n.tv('AlertaFalsaMQ2') }}</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>{{ i18n.t('soporte.desc') }}</label>
+        <input type="text" [(ngModel)]="soporteDescripcion" name="supDesc" [placeholder]="i18n.t('soporte.descPh')" required />
+      </div>
+      <div class="modal-buttons">
+        <button type="button" class="btn-secondary" (click)="mostrarModalSoporte.set(false)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action">{{ i18n.t('soporte.submit') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- TOASTS -->
 <div class="toast-container">
-  <div
-    class="toast-card glass-panel"
-    *ngFor="let t of store.toasts()"
-    [class.toast-ok]="t.tipo === 'ok'"
-    [class.toast-warn]="t.tipo === 'warn'"
-    [class.toast-error]="t.tipo === 'error'">
+  <div class="toast-card glass-panel" *ngFor="let t of store.toasts()" [ngClass]="'toast-' + t.tipo">
     <div class="toast-header">
-      <span class="toast-badge">{{ t.tipo.toUpperCase() }}</span>
+      <span class="toast-badge font-mono">{{ t.tipo.toUpperCase() }}</span>
       <span class="toast-title">{{ t.titulo }}</span>
     </div>
     <p class="toast-desc" *ngIf="t.detalle">{{ t.detalle }}</p>

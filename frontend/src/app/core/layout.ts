@@ -12,9 +12,9 @@ export interface ParcelaLayout {
 }
 
 export const PARCELAS_LAYOUT: ParcelaLayout[] = [
-  { clave: 'Tolomosa', xMin: -105, xMax: 105, zMin: -95, zMax: -22, colorUva: 0x3a1450 },  // Syrah
-  { clave: 'Lazaretto', xMin: -105, xMax: 105, zMin: -18, zMax: 30, colorUva: 0xc9c25a },  // Moscatel
-  { clave: 'Uriondo', xMin: -105, xMax: 105, zMin: 34, zMax: 100, colorUva: 0x24103a },    // Tannat
+  { clave: 'Norte', xMin: -105, xMax: 105, zMin: -95, zMax: -22, colorUva: 0x3a1450 },     // Cuartel Santa Ana Norte (Syrah)
+  { clave: 'Central', xMin: -105, xMax: 105, zMin: -18, zMax: 32, colorUva: 0x24103a },    // Cuartel Santa Ana Central (Tannat)
+  { clave: 'Quebrada', xMin: -105, xMax: 105, zMin: 36, zMax: 100, colorUva: 0xc9c25a },   // Cuartel Perimetral Quebrada (Moscatel)
 ];
 
 export function layoutDeParcela(nombre: string): ParcelaLayout | undefined {

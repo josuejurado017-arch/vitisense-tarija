@@ -9,6 +9,8 @@ public class VitiSenseDbContext : DbContext
     {
     }
 
+    public DbSet<UsuarioSistema> Usuarios => Set<UsuarioSistema>();
+    public DbSet<GatewayDispositivo> Gateways => Set<GatewayDispositivo>();
     public DbSet<NodoCampo> Nodos => Set<NodoCampo>();
     public DbSet<LecturaTelemetria> Lecturas => Set<LecturaTelemetria>();
     public DbSet<AlertaPerimetral> Alertas => Set<AlertaPerimetral>();
@@ -17,10 +19,29 @@ public class VitiSenseDbContext : DbContext
     public DbSet<Operario> Operarios => Set<Operario>();
     public DbSet<LaborCampo> Labores => Set<LaborCampo>();
     public DbSet<LoteCosecha> Lotes => Set<LoteCosecha>();
+    public DbSet<RecomendacionIa> RecomendacionesIa => Set<RecomendacionIa>();
+    public DbSet<OrdenTrabajo> OrdenesTrabajo => Set<OrdenTrabajo>();
+    public DbSet<TicketSoporteHardware> TicketsSoporte => Set<TicketSoporteHardware>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Usuarios
+        modelBuilder.Entity<UsuarioSistema>(entity =>
+        {
+            entity.ToTable("UsuariosSistema");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.Email).IsUnique();
+        });
+
+        // Gateways de Hardware
+        modelBuilder.Entity<GatewayDispositivo>(entity =>
+        {
+            entity.ToTable("GatewaysDispositivos");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.CodigoGateway).IsUnique();
+        });
 
         // Nodos
         modelBuilder.Entity<NodoCampo>(entity =>
@@ -63,6 +84,11 @@ public class VitiSenseDbContext : DbContext
                   .WithMany(n => n.Alertas)
                   .HasForeignKey(e => e.NodoOrigenId)
                   .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.UsuarioAtencion)
+                  .WithMany(u => u.AlertasAtendidas)
+                  .HasForeignKey(e => e.UsuarioAtencionId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
 
         // Parcelas
@@ -105,6 +131,11 @@ public class VitiSenseDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.InsumoId)
                   .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.Usuario)
+                  .WithMany(u => u.LaboresRegistradas)
+                  .HasForeignKey(e => e.UsuarioId)
+                  .OnDelete(DeleteBehavior.SetNull);
         });
 
         // Lotes Cosecha
@@ -117,6 +148,61 @@ public class VitiSenseDbContext : DbContext
                   .WithMany(p => p.Lotes)
                   .HasForeignKey(e => e.ParcelaId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Recomendaciones IA (Human-in-the-Loop)
+        modelBuilder.Entity<RecomendacionIa>(entity =>
+        {
+            entity.ToTable("RecomendacionesIa");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.FechaGeneracionUtc);
+
+            entity.HasOne(e => e.Parcela)
+                  .WithMany()
+                  .HasForeignKey(e => e.ParcelaId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.UsuarioAprobador)
+                  .WithMany()
+                  .HasForeignKey(e => e.UsuarioAprobadorId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Órdenes de Trabajo (Operarios de Campo)
+        modelBuilder.Entity<OrdenTrabajo>(entity =>
+        {
+            entity.ToTable("OrdenesTrabajo");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.CodigoOrden).IsUnique();
+
+            entity.HasOne(e => e.Parcela)
+                  .WithMany()
+                  .HasForeignKey(e => e.ParcelaId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.OperarioAsignado)
+                  .WithMany()
+                  .HasForeignKey(e => e.OperarioAsignadoId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.InsumoSugerido)
+                  .WithMany()
+                  .HasForeignKey(e => e.InsumoSugeridoId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.UsuarioCompletado)
+                  .WithMany()
+                  .HasForeignKey(e => e.UsuarioCompletadoId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Tickets de Soporte de Hardware (Cliente -> Proveedor)
+        modelBuilder.Entity<TicketSoporteHardware>(entity =>
+        {
+            entity.ToTable("TicketsSoporteHardware");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.CodigoTicket).IsUnique();
+            entity.HasIndex(e => e.Estado);
         });
     }
 }

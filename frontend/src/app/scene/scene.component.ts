@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { AuthService } from '../core/auth.service';
 import { VitiStore } from '../core/store';
 import { HeatmapOverlay } from './heatmap';
 import { RedNodos3D } from './nodes';
@@ -53,6 +54,7 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
   @ViewChild('canvas', { static: true }) canvasRef!: ElementRef<HTMLCanvasElement>;
 
   private readonly store = inject(VitiStore);
+  private readonly auth = inject(AuthService);
   private readonly ngZone = inject(NgZone);
 
   private renderer!: THREE.WebGLRenderer;
@@ -134,6 +136,14 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
         this.camLerping = true;
       }
     });
+
+    effect(() => {
+      const isAuth = this.auth.isAuthenticated();
+      if (this.controls) {
+        this.controls.autoRotate = !isAuth;
+        this.controls.autoRotateSpeed = 0.55;
+      }
+    });
   }
 
   ngAfterViewInit(): void {
@@ -161,8 +171,8 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
 
     // 1. Escena & Niebla atmosférica del Valle Central de Tarija
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x070c10);
-    this.scene.fog = new THREE.FogExp2(0x070c10, 0.0028);
+    this.scene.background = new THREE.Color(0x0f1419);
+    this.scene.fog = new THREE.FogExp2(0x0f1419, 0.0026);
 
     // 2. Cámara táctica
     this.camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 950);
@@ -190,6 +200,8 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
     this.controls.minDistance = 14;
     this.controls.maxDistance = 420;
     this.controls.target.set(0, 5, 0);
+    this.controls.autoRotate = !this.auth.isAuthenticated();
+    this.controls.autoRotateSpeed = 0.55;
   }
 
   private construirEscena(): void {

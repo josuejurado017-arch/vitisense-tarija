@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VitiSense.Api.Data;
@@ -7,6 +8,7 @@ namespace VitiSense.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class LotesController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
@@ -54,11 +56,18 @@ public class LotesController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Create([FromBody] LoteCosecha lote)
     {
         if (string.IsNullOrWhiteSpace(lote.CodigoLote))
         {
             return BadRequest(new { mensaje = "El código de lote es obligatorio." });
+        }
+
+        var codigo = lote.CodigoLote.Trim().ToUpperInvariant();
+        if (await _context.Lotes.AnyAsync(x => x.CodigoLote.ToUpper() == codigo))
+        {
+            return Conflict(new { mensaje = $"Ya existe un lote registrado con el código {codigo}." });
         }
 
         var parcelaExiste = await _context.Parcelas.AnyAsync(p => p.Id == lote.ParcelaId);
@@ -67,6 +76,12 @@ public class LotesController : ControllerBase
             return NotFound(new { mensaje = $"Parcela con ID {lote.ParcelaId} no encontrada." });
         }
 
+        lote.CodigoLote = codigo;
+        lote.GradosBrixActuales = Math.Round(Math.Clamp(lote.GradosBrixActuales, 0.0, 40.0), 1);
+        lote.RendimientoEstimadoKg = Math.Max(0.0, lote.RendimientoEstimadoKg);
+        lote.EstadoFenologico = string.IsNullOrWhiteSpace(lote.EstadoFenologico) ? "Envero" : lote.EstadoFenologico.Trim();
+        lote.Parcela = null;
+
         await _context.Lotes.AddAsync(lote);
         await _context.SaveChangesAsync();
 
@@ -74,6 +89,7 @@ public class LotesController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Update(int id, [FromBody] LoteCosecha lote)
     {
         var existing = await _context.Lotes.FindAsync(id);
@@ -82,17 +98,29 @@ public class LotesController : ControllerBase
             return NotFound(new { mensaje = $"Lote con ID {id} no encontrado." });
         }
 
-        existing.CodigoLote = lote.CodigoLote;
-        existing.GradosBrixActuales = lote.GradosBrixActuales;
-        existing.RendimientoEstimadoKg = lote.RendimientoEstimadoKg;
-        existing.EstadoFenologico = lote.EstadoFenologico;
-        existing.ParcelaId = lote.ParcelaId;
+        if (!string.IsNullOrWhiteSpace(lote.CodigoLote))
+        {
+            existing.CodigoLote = lote.CodigoLote.Trim().ToUpperInvariant();
+        }
+        existing.GradosBrixActuales = Math.Round(Math.Clamp(lote.GradosBrixActuales, 0.0, 40.0), 1);
+        existing.RendimientoEstimadoKg = Math.Max(0.0, lote.RendimientoEstimadoKg);
+        existing.EstadoFenologico = string.IsNullOrWhiteSpace(lote.EstadoFenologico) ? existing.EstadoFenologico : lote.EstadoFenologico.Trim();
+        if (lote.ParcelaId > 0)
+        {
+            var parcelaExiste = await _context.Parcelas.AnyAsync(p => p.Id == lote.ParcelaId);
+            if (!parcelaExiste)
+            {
+                return NotFound(new { mensaje = $"Parcela con ID {lote.ParcelaId} no encontrada." });
+            }
+            existing.ParcelaId = lote.ParcelaId;
+        }
 
         await _context.SaveChangesAsync();
         return Ok(existing);
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Delete(int id)
     {
         var lote = await _context.Lotes.FindAsync(id);

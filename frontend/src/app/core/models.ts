@@ -1,9 +1,83 @@
 // Contratos de datos espejo de la API VitiSense (.NET 8, JSON camelCase).
-// Nota: el backend omite propiedades null (WhenWritingNull) → campos opcionales.
+// Nota: el backend omite propiedades null (WhenWritingNull) -> campos opcionales.
 
-export type EstadoNodo = 'Activo' | 'DeepSleep' | 'AlertaIncendio' | 'PerdidaSincronia';
+export type EstadoNodo =
+  | 'Activo'
+  | 'DeepSleep'
+  | 'AlertaIncendio'
+  | 'PerdidaSincronia'
+  | 'EnMantenimiento'
+  | 'Reemplazado';
+
 export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo';
-export type Vista = 'red' | 'labores' | 'inventario' | 'lotes';
+export type Vista = 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto';
+
+export type RolUsuario = 'OperarioCampo' | 'AdminEnologoBodega' | 'SoporteIoTVitiSense';
+
+export interface TicketSoporteHardware {
+  id: number;
+  codigoTicket: string;
+  codigoDispositivo: string;
+  tipoFalla: string;
+  descripcion: string;
+  reportadoPor: string;
+  rolReportante: string;
+  fechaUtc: string;
+  estado: 'Abierto' | 'Resuelto';
+  resueltoPor?: string;
+  notasResolucion?: string;
+  fechaResolucionUtc?: string;
+}
+
+export interface UsuarioSistema {
+  id: number;
+  nombreCompleto: string;
+  email: string;
+  rol: RolUsuario;
+  matriculaProfesional?: string;
+  activo: boolean;
+  ultimoAccesoUtc?: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface LoginResponse {
+  token: string;
+  expiracionUtc: string;
+  usuario: UsuarioSistema;
+}
+
+export interface GatewayDispositivo {
+  id: number;
+  codigoGateway: string;
+  nombreUbicacion: string;
+  direccionIpLocal: string;
+  puertoHttp: number;
+  modoComunicacion: 'PushDesdeGateway' | 'PollingHaciaIp';
+  apiKey: string;
+  intervaloSincronizacionMin: number;
+  ultimaConexionUtc?: string;
+  estado: 'EnLinea' | 'OfflineBuffer' | 'Desconectado';
+  notasTecnicas?: string;
+}
+
+export interface GatewayDiagnostico {
+  gatewayId: string;
+  modo: string;
+  direccionIpLocal: string;
+  puertoHttp: number;
+  alcanzableDirecto: boolean;
+  diagnostico: string;
+  endpoints: {
+    endpointPush: string;
+    endpointOffline: string;
+    endpointAlerta: string;
+  };
+  snippetEsp32: string;
+}
 
 export interface Lectura {
   id: number;
@@ -36,6 +110,23 @@ export interface Nodo {
   cicloDeepSleepMin: number;
   estado: EstadoNodo;
   ultimaLectura?: Lectura;
+}
+
+export interface NodoUpsert {
+  id?: number;
+  codigoNodo: string;
+  latitud: number;
+  longitud: number;
+  posicionX3D: number;
+  posicionZ3D: number;
+  nivelCascada: number;
+  nodoPadreId?: number | null;
+  nodoPadreRespaldoId?: number | null;
+  tieneSensorHumoMq2: boolean;
+  porcentajeBateria?: number;
+  rssiDbm?: number;
+  cicloDeepSleepMin: number;
+  estado: EstadoNodo;
 }
 
 export interface NodoDetalle extends Nodo {
@@ -87,6 +178,12 @@ export interface Operario {
   cargo: string;
 }
 
+export interface OperarioCreate {
+  nombre: string;
+  ci: string;
+  cargo: string;
+}
+
 export interface Insumo {
   id: number;
   nombre: string;
@@ -113,6 +210,8 @@ export interface Labor {
   cantidadUsada: number;
   costoTotalBob: number;
   notas?: string;
+  usuarioRegistro?: string;
+  usuarioRol?: string;
 }
 
 export interface LaborCreate {
@@ -144,6 +243,15 @@ export interface Lote {
   estadoFenologico: string;
 }
 
+export interface LoteUpsert {
+  id?: number;
+  parcelaId: number;
+  codigoLote: string;
+  gradosBrixActuales: number;
+  rendimientoEstimadoKg: number;
+  estadoFenologico: string;
+}
+
 export interface PaqueteLog {
   id: number;
   codigoNodo: string;
@@ -165,6 +273,135 @@ export interface Alerta {
   mensajeIdUnico: string;
   atendida: boolean;
   fechaAtencionUtc?: string;
+  atendidaPor?: string;
+}
+
+export interface OrdenTrabajo {
+  id: number;
+  codigoOrden: string;
+  parcelaId: number;
+  parcelaNombre: string;
+  variedadUva: string;
+  operarioAsignadoId?: number;
+  operarioNombre: string;
+  tipoLabor: string;
+  descripcionTarea: string;
+  horasEstimadas: number;
+  volumenAguaM3?: number;
+  insumoSugeridoId?: number;
+  insumoNombre?: string;
+  insumoUnidad?: string;
+  insumoStockActual?: number;
+  cantidadSugerida: number;
+  prioridad: 'Normal' | 'Alta' | 'Urgente';
+  estado: 'Pendiente' | 'EnProgreso' | 'Completada';
+  origen: 'IA_Aprobada' | 'Manual';
+  firmaAutorizacion?: string;
+  fechaCreacionUtc: string;
+  fechaCompletadaUtc?: string;
+  completadoPor?: string;
+}
+
+export interface PrediccionParcelaIa {
+  recomendacionId?: number;
+  parcelaId: number;
+  parcelaNombre: string;
+  variedadUva: string;
+  hectareas: number;
+  estadoFenologico: string;
+  gradosBrix: number;
+  humedadActualPct: number;
+  humedadProyectada24hPct: number;
+  humedadProyectada48hPct: number;
+  umbralBasePct: number;
+  umbralEfectivoRdiPct: number;
+  temperaturaSueloC: number;
+  vpdKpa: number;
+  evapotranspiracionMmDia: number;
+  indiceRiesgoFungicoPct: number;
+  plagaObjetivo: string;
+  nivelRiesgo: 'Bajo' | 'Moderado' | 'Alto' | 'Critico';
+  dosisRecomendadaM3: number;
+  horasRiegoRecomendadas: number;
+  confianzaModeloPct: number;
+  calidadSensor: string;
+  anomaliaDetectada: boolean;
+  explicacionFactores: string;
+  estadoAprobacion: string;
+  nodosAnalizados: number;
+}
+
+export interface AnalisisIaResponse {
+  timestampUtc: string;
+  modelo: string;
+  ejecucionEdgeLocal: boolean;
+  costoTokensApiUsd: number;
+  predicciones: PrediccionParcelaIa[];
+  historialHumanInTheLoop: {
+    id: number;
+    parcela: string;
+    dosisRecomendadaM3: number;
+    horasRiegoRecomendadas: number;
+    estadoAprobacion: string;
+    aprobadoPor: string;
+    aprobadorRol?: string;
+    matriculaFirma?: string;
+    fechaDecisionUtc?: string;
+    comentarioHumano?: string;
+  }[];
+}
+
+export interface BenchmarkIaResponse {
+  fechaEvaluacionUtc: string;
+  totalCasosPrueba: number;
+  metricas: {
+    tradicional: {
+      nombre: string;
+      falsosPositivos: number;
+      tasaFalsosPositivosPct: number;
+      deteccionesTardias: number;
+      anticipacionHoras: number;
+      aguaProyectadaM3: number;
+      precisionEstimadaPct: number;
+    };
+    vitisenseIa: {
+      nombre: string;
+      falsosPositivos: number;
+      tasaFalsosPositivosPct: number;
+      deteccionesAnticipadas: number;
+      anticipacionHoras: number;
+      aguaProyectadaM3: number;
+      precisionEstimadaPct: number;
+    };
+    impactoComparativo: {
+      reduccionFalsosPositivosPct: number;
+      ahorroAguaM3: number;
+      ahorroAguaPct: number;
+      ahorroCostosBob: number;
+    };
+  };
+  casosEvaluadosPorParcela: {
+    parcela: string;
+    variedad: string;
+    fenologia: string;
+    humedadObservadaPct: number;
+    umbralEstaticoPct: number;
+    umbralIaRdiPct: number;
+    decisionTradicional: string;
+    decisionVitiSenseIa: string;
+    ventajaIa: string;
+  }[];
+  matrizArquitecturaIa: {
+    modulo: string;
+    usaIa: boolean;
+    tecnica: string;
+    justificacion: string;
+  }[];
+  verificacionEtica: {
+    pilar: string;
+    estado: string;
+    detalle: string;
+  }[];
 }
 
 export interface Toast {

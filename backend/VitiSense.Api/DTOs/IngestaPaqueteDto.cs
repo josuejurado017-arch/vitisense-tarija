@@ -21,3 +21,13 @@ public class IngestaPaqueteDto
     public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
     public List<TramaNodoDto> Tramas { get; set; } = new();
 }
+
+/// <summary>
+/// Lote de paquetes historicos almacenados en la memoria flash/SD del Gateway cuando no habia internet rural.
+/// </summary>
+public class IngestaLoteOfflineDto
+{
+    public string GatewayId { get; set; } = "GW-01";
+    public string? OrigenMemoria { get; set; } = "SD_FLASH_BUFFER";
+    public List<IngestaPaqueteDto> Paquetes { get; set; } = new();
+}

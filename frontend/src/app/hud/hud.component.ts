@@ -1,10 +1,16 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CapaCalor, Insumo, LaborCreate, Nodo, Parcela, Vista } from '../core/models';
+import { ApiService } from '../core/api.service';
+import { AuthService } from '../core/auth.service';
+import { I18nService } from '../core/i18n.service';
+import { LEYENDAS } from '../core/layout';
+import {
+  CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo,
+  LaborCreate, Lote, Nodo, NodoUpsert, OrdenTrabajo, Parcela, TicketSoporteHardware, Vista
+} from '../core/models';
 import { VitiStore } from '../core/store';
 import { codificarTrama } from '../core/trama';
-import { LEYENDAS } from '../core/layout';
 
 @Component({
   selector: 'app-hud',
@@ -15,7 +21,137 @@ import { LEYENDAS } from '../core/layout';
 })
 export class HudComponent {
   readonly store = inject(VitiStore);
+  readonly auth = inject(AuthService);
+  readonly i18n = inject(I18nService);
+  private readonly api = inject(ApiService);
   readonly Math = Math;
+
+  // Sub-navegacion de modulos complejos
+  readonly subtabIa = signal<'prediccion' | 'benchmark' | 'etica'>('prediccion');
+  readonly subtabInfra = signal<'gateways' | 'nodos' | 'tickets'>('gateways');
+
+  // Soporte Tecnico Hardware (Cliente -> Proveedor)
+  readonly mostrarModalSoporte = signal(false);
+  soporteDispositivo = 'V-07';
+  soporteTipoFalla = 'BateriaDegradada';
+  soporteDescripcion = '';
+  notasResolucionTicket: Record<number, string> = {};
+
+  abrirModalSoporte(codigoDispositivo = 'V-07'): void {
+    this.soporteDispositivo = codigoDispositivo;
+    this.soporteTipoFalla = 'BateriaDegradada';
+    this.soporteDescripcion = '';
+    this.mostrarModalSoporte.set(true);
+  }
+
+  async enviarTicketSoporte(): Promise<void> {
+    if (!this.soporteDescripcion.trim()) {
+      this.store.toast('warn', 'Descripcion requerida', 'Describe brevemente la falla observada en el dispositivo.');
+      return;
+    }
+    const ok = await this.store.reportarFallaHardware(
+      this.soporteDispositivo,
+      this.soporteTipoFalla,
+      this.soporteDescripcion.trim()
+    );
+    if (ok) {
+      this.mostrarModalSoporte.set(false);
+      this.soporteDescripcion = '';
+    }
+  }
+
+  async resolverTicket(t: TicketSoporteHardware): Promise<void> {
+    const nota = this.notasResolucionTicket[t.id] ?? '';
+    const ok = await this.store.resolverTicketSoporte(t, nota);
+    if (ok) {
+      this.notasResolucionTicket[t.id] = '';
+    }
+  }
+
+  // Flujo 2-toques para Operario de Campo (Ordenes de Trabajo)
+  readonly ordenConfirmandoId = signal<number | null>(null);
+  ordenHorasReales = 3.5;
+  ordenCantidadUsada = 15;
+  ordenNotasOperario = '';
+  readonly mostrarFormNuevaOrden = signal(false);
+  nuevaOrdenParcelaId = 3;
+  nuevaOrdenOperarioId: number | null = 2;
+  nuevaOrdenTipo = 'Riego por Goteo';
+  nuevaOrdenDesc = '';
+  nuevaOrdenHoras = 4.0;
+  nuevaOrdenAguaM3 = 160;
+  nuevaOrdenInsumoId: number | null = 1;
+  nuevaOrdenCantidad = 15;
+  nuevaOrdenPrioridad: 'Normal' | 'Alta' | 'Urgente' = 'Alta';
+
+  // Infraestructura: Gateways Plug & Play
+  readonly mostrarFormGateway = signal(false);
+  editGatewayId: number | null = null;
+  gwCodigo = 'GW-03';
+  gwUbicacion = 'Torre Repetidora Perimetral Quebrada';
+  gwIp = '192.168.1.52';
+  gwPuerto = 80;
+  gwModo: 'PushDesdeGateway' | 'PollingHaciaIp' = 'PushDesdeGateway';
+  gwIntervalo = 20;
+  gwEstado: 'EnLinea' | 'OfflineBuffer' | 'Desconectado' = 'EnLinea';
+  gwNotas = '';
+  readonly diagnosticoGw = signal<GatewayDiagnostico | null>(null);
+
+  // Infraestructura: CRUD Nodos ESP32
+  readonly mostrarFormNodo = signal(false);
+  editNodoId: number | null = null;
+  nodoCodigo = 'V-13';
+  nodoX = 18;
+  nodoZ = 10;
+  nodoNivel = 2;
+  nodoPadreId: number | null = 1;
+  nodoMq2 = false;
+  nodoSleep = 20;
+  nodoEstado: EstadoNodo = 'Activo';
+
+  // IA Human-in-the-Loop
+  comentariosIa: Record<number, string> = {};
+
+  cambiarIdioma(lang: 'es' | 'en'): void {
+    this.i18n.setLang(lang);
+    void this.store.refrescarIa();
+  }
+
+  decidirIaConComentario(recId: number, aprobar: boolean): void {
+    const nota = this.comentariosIa[recId] ?? '';
+    void this.store.decidirIa(recId, aprobar, nota);
+    this.comentariosIa[recId] = '';
+  }
+
+  // Impacto & ROI (supuestos interactivos — Finca Santa Ana: 16.0 ha)
+  readonly hectareasSimuladas = signal(16.0);
+  readonly costoPorNodoUsd = 26;
+  readonly costoGatewayUsd = 38;
+  readonly tipoCambioBob = 6.96;
+
+  readonly roiCalculado = computed(() => {
+    const ha = this.hectareasSimuladas();
+    const nodosEstimados = Math.max(4, Math.round(ha * 0.85));
+    const inversionHardwareUsd = (nodosEstimados * this.costoPorNodoUsd) + this.costoGatewayUsd;
+    const inversionHardwareBob = Math.round(inversionHardwareUsd * this.tipoCambioBob);
+    const aguaAhorradaAnualM3 = Math.round(ha * 640); // ~24% ahorro sobre 2650 m3/ha·año en Tarija
+    const ahorroAguaBombeoBob = Math.round(aguaAhorradaAnualM3 * 2.85);
+    const ahorroFitosanitarioBob = Math.round(ha * 420); // reduccion aplicaciones preventivas innecesarias
+    const ahorroAnualTotalBob = ahorroAguaBombeoBob + ahorroFitosanitarioBob;
+    const retornoMeses = ahorroAnualTotalBob > 0 ? Number(((inversionHardwareBob / ahorroAnualTotalBob) * 12).toFixed(1)) : 0;
+    const valorCultivoProtegidoUsd = Math.round(ha * 14500);
+    return {
+      nodosEstimados,
+      inversionHardwareUsd,
+      inversionHardwareBob,
+      aguaAhorradaAnualM3,
+      ahorroAguaBombeoBob,
+      ahorroFitosanitarioBob,
+      ahorroAnualTotalBob,
+      retornoMeses,
+      valorCultivoProtegidoUsd
+    };
+  });
 
   // Formulario de nueva labor
   nuevaLaborParcelaId = 1;
@@ -35,15 +171,41 @@ export class HudComponent {
   nuevoInsumoMinimo = 40.0;
   nuevoInsumoCosto = 25.0;
 
+  // CRUD Lotes de Vendimia (Grados Brix & Fenologia)
+  readonly mostrarModalLote = signal(false);
+  editLoteId: number | null = null;
+  loteCodigo = '';
+  loteParcelaId = 1;
+  loteBrix = 21.5;
+  loteRendimiento = 18000;
+  loteFenologia = 'Maduración';
+
+  // CRUD Operarios de Campo
+  readonly mostrarModalOperario = signal(false);
+  nuevoOperarioNombre = '';
+  nuevoOperarioCi = '';
+  nuevoOperarioCargo = 'Regador';
+
+  // Edicion en vivo de Umbral de Humedad de Cuarteles
+  readonly editUmbralParcelaId = signal<number | null>(null);
+  umbralEditValor = 38.0;
+
   readonly tramaNodoSeleccionado = computed(() => {
     const n = this.store.nodoSeleccionado();
     if (!n || !n.ultimaLectura) return null;
     return codificarTrama(n, n.ultimaLectura);
   });
 
-  readonly leyendaActual = computed(() => LEYENDAS[this.store.capa()]);
+  readonly leyendaActual = computed(() => {
+    const c = this.store.capa();
+    return {
+      titulo: this.i18n.t(`legend.${c}.title`),
+      min: this.i18n.t(`legend.${c}.min`),
+      max: this.i18n.t(`legend.${c}.max`),
+      gradiente: LEYENDAS[c].gradiente
+    };
+  });
 
-  // Cálculo de costo estimado en vivo para el formulario de labores
   readonly costoLaborEstimadoBob = computed(() => {
     const id = this.nuevaLaborInsumoId;
     const cant = this.nuevaLaborCantidad || 0;
@@ -64,9 +226,13 @@ export class HudComponent {
 
   alternarVista(vista: Vista): void {
     this.store.alternarVista(vista);
+    if (this.store.vista() === 'ia' && !this.store.analisisIa()) {
+      void this.store.refrescarIa();
+    }
   }
 
   centrarVistaGeneral(): void {
+    this.store.vista.set(null);
     this.store.vistaGeneral();
   }
 
@@ -82,6 +248,153 @@ export class HudComponent {
     await this.store.probarAlertaPerimetral(codigo);
   }
 
+  // --- Ordenes de Trabajo (2-toques Operario) -------------------------------
+  iniciarConfirmacionOrden(o: OrdenTrabajo): void {
+    this.ordenConfirmandoId.set(o.id);
+    this.ordenHorasReales = o.horasEstimadas;
+    this.ordenCantidadUsada = o.cantidadSugerida;
+    this.ordenNotasOperario = '';
+  }
+
+  cancelarConfirmacionOrden(): void {
+    this.ordenConfirmandoId.set(null);
+  }
+
+  async confirmarOrdenDosToques(o: OrdenTrabajo): Promise<void> {
+    const ok = await this.store.completarOrden(
+      o,
+      Number(this.ordenHorasReales),
+      Number(this.ordenCantidadUsada),
+      this.ordenNotasOperario
+    );
+    if (ok) {
+      this.ordenConfirmandoId.set(null);
+    }
+  }
+
+  async guardarNuevaOrden(): Promise<void> {
+    if (!this.nuevaOrdenDesc.trim()) {
+      this.store.toast('warn', 'Descripcion requerida', 'Indique las instrucciones para el operario.');
+      return;
+    }
+    try {
+      await this.api.crearOrden({
+        parcelaId: Number(this.nuevaOrdenParcelaId),
+        operarioAsignadoId: this.nuevaOrdenOperarioId ? Number(this.nuevaOrdenOperarioId) : null,
+        tipoLabor: this.nuevaOrdenTipo,
+        descripcionTarea: this.nuevaOrdenDesc.trim(),
+        horasEstimadas: Number(this.nuevaOrdenHoras),
+        volumenAguaM3: this.nuevaOrdenTipo.includes('Riego') || this.nuevaOrdenTipo.includes('Fertirriego') ? Number(this.nuevaOrdenAguaM3) : null,
+        insumoSugeridoId: this.nuevaOrdenInsumoId ? Number(this.nuevaOrdenInsumoId) : null,
+        cantidadSugerida: Number(this.nuevaOrdenCantidad),
+        prioridad: this.nuevaOrdenPrioridad
+      });
+      await this.store.refrescarTelemetria();
+      this.mostrarFormNuevaOrden.set(false);
+      this.nuevaOrdenDesc = '';
+      this.store.toast('ok', 'Orden de trabajo emitida', 'Visible de inmediato en el celular del operario.');
+    } catch {
+      this.store.toast('error', 'No se pudo emitir la orden');
+    }
+  }
+
+  // --- Infraestructura: Gateways & Nodos CRUD -------------------------------
+  abrirNuevoGateway(): void {
+    this.editGatewayId = null;
+    this.gwCodigo = `GW-0${this.store.gateways().length + 1}`;
+    this.gwUbicacion = 'Torre Repetidora Perimetral Quebrada';
+    this.gwIp = `192.168.1.${50 + this.store.gateways().length}`;
+    this.gwPuerto = 80;
+    this.gwModo = 'PushDesdeGateway';
+    this.gwIntervalo = 20;
+    this.gwEstado = 'EnLinea';
+    this.gwNotas = '';
+    this.mostrarFormGateway.set(true);
+  }
+
+  editarGateway(gw: GatewayDispositivo): void {
+    this.editGatewayId = gw.id;
+    this.gwCodigo = gw.codigoGateway;
+    this.gwUbicacion = gw.nombreUbicacion;
+    this.gwIp = gw.direccionIpLocal;
+    this.gwPuerto = gw.puertoHttp;
+    this.gwModo = gw.modoComunicacion;
+    this.gwIntervalo = gw.intervaloSincronizacionMin;
+    this.gwEstado = gw.estado;
+    this.gwNotas = gw.notasTecnicas ?? '';
+    this.mostrarFormGateway.set(true);
+  }
+
+  async guardarGateway(): Promise<void> {
+    const ok = await this.store.guardarGateway({
+      id: this.editGatewayId ?? undefined,
+      codigoGateway: this.gwCodigo.trim(),
+      nombreUbicacion: this.gwUbicacion.trim(),
+      direccionIpLocal: this.gwIp.trim(),
+      puertoHttp: Number(this.gwPuerto),
+      modoComunicacion: this.gwModo,
+      intervaloSincronizacionMin: Number(this.gwIntervalo),
+      estado: this.gwEstado,
+      notasTecnicas: this.gwNotas.trim()
+    });
+    if (ok) this.mostrarFormGateway.set(false);
+  }
+
+  async probarGateway(gw: GatewayDispositivo): Promise<void> {
+    try {
+      const diag = await this.api.probarConexionGateway(gw.id);
+      this.diagnosticoGw.set(diag);
+    } catch {
+      this.store.toast('error', 'Error ejecutando diagnostico de gateway');
+    }
+  }
+
+  abrirNuevoNodo(): void {
+    this.editNodoId = null;
+    const nextNum = this.store.nodosCampo().length + 1;
+    this.nodoCodigo = `V-${nextNum < 10 ? '0' : ''}${nextNum}`;
+    this.nodoX = 20;
+    this.nodoZ = 15;
+    this.nodoNivel = 2;
+    this.nodoPadreId = this.store.nodos().find(n => n.nivelCascada === 1)?.id ?? null;
+    this.nodoMq2 = false;
+    this.nodoSleep = 20;
+    this.nodoEstado = 'Activo';
+    this.mostrarFormNodo.set(true);
+  }
+
+  editarNodo(n: Nodo): void {
+    this.editNodoId = n.id;
+    this.nodoCodigo = n.codigoNodo;
+    this.nodoX = n.posicionX3D;
+    this.nodoZ = n.posicionZ3D;
+    this.nodoNivel = n.nivelCascada;
+    this.nodoPadreId = n.nodoPadreId ?? null;
+    this.nodoMq2 = n.tieneSensorHumoMq2;
+    this.nodoSleep = n.cicloDeepSleepMin;
+    this.nodoEstado = n.estado;
+    this.mostrarFormNodo.set(true);
+  }
+
+  async guardarNodo(): Promise<void> {
+    const payload: NodoUpsert = {
+      id: this.editNodoId ?? undefined,
+      codigoNodo: this.nodoCodigo.trim(),
+      latitud: 0,
+      longitud: 0,
+      posicionX3D: Number(this.nodoX),
+      posicionZ3D: Number(this.nodoZ),
+      nivelCascada: Number(this.nodoNivel),
+      nodoPadreId: this.nodoPadreId ? Number(this.nodoPadreId) : null,
+      tieneSensorHumoMq2: this.nodoMq2,
+      cicloDeepSleepMin: Number(this.nodoSleep),
+      estado: this.nodoEstado
+    };
+    const ok = await this.store.guardarNodo(payload);
+    if (ok) this.mostrarFormNodo.set(false);
+  }
+
+  // --- Labores & Insumos ----------------------------------------------------
   async registrarLabor(): Promise<void> {
     const dto: LaborCreate = {
       parcelaId: Number(this.nuevaLaborParcelaId),
@@ -109,7 +422,7 @@ export class HudComponent {
 
   async guardarNuevoInsumo(): Promise<void> {
     if (!this.nuevoInsumoNombre.trim()) {
-      this.store.toast('warn', 'Nombre requerido', 'Ingresa el nombre del insumo agrícola.');
+      this.store.toast('warn', 'Nombre requerido', 'Ingresa el nombre del insumo agricola.');
       return;
     }
     const ok = await this.store.guardarInsumo({
@@ -125,11 +438,110 @@ export class HudComponent {
     }
   }
 
-  formatearFecha(utc: string): string {
-    if (!utc) return '';
+  // --- Lotes Brix CRUD ------------------------------------------------------
+  abrirNuevoLote(): void {
+    this.editLoteId = null;
+    const seq = this.store.lotes().length + 1;
+    this.loteCodigo = `KHL-2026-LOT0${seq}`;
+    this.loteParcelaId = this.store.parcelas()[0]?.id ?? 1;
+    this.loteBrix = 21.0;
+    this.loteRendimiento = 18000;
+    this.loteFenologia = 'Envero';
+    this.mostrarModalLote.set(true);
+  }
+
+  editarLote(l: Lote): void {
+    this.editLoteId = l.id;
+    this.loteCodigo = l.codigoLote;
+    this.loteParcelaId = l.parcelaId;
+    this.loteBrix = l.gradosBrixActuales;
+    this.loteRendimiento = l.rendimientoEstimadoKg;
+    this.loteFenologia = l.estadoFenologico;
+    this.mostrarModalLote.set(true);
+  }
+
+  async guardarLote(): Promise<void> {
+    if (!this.loteCodigo.trim()) {
+      this.store.toast('warn', 'Codigo requerido', 'Ingresa el codigo del lote de vendimia.');
+      return;
+    }
+    const ok = await this.store.guardarLote({
+      id: this.editLoteId ?? undefined,
+      parcelaId: Number(this.loteParcelaId),
+      codigoLote: this.loteCodigo.trim().toUpperCase(),
+      gradosBrixActuales: Number(this.loteBrix),
+      rendimientoEstimadoKg: Number(this.loteRendimiento),
+      estadoFenologico: this.loteFenologia
+    });
+    if (ok) {
+      this.mostrarModalLote.set(false);
+    }
+  }
+
+  async eliminarLote(l: Lote): Promise<void> {
+    await this.store.eliminarLote(l);
+  }
+
+  // --- Operarios de Campo & Umbral de Cuarteles -----------------------------
+  abrirModalOperario(): void {
+    this.nuevoOperarioNombre = '';
+    this.nuevoOperarioCi = '';
+    this.nuevoOperarioCargo = 'Regador';
+    this.mostrarModalOperario.set(true);
+  }
+
+  async guardarNuevoOperario(): Promise<void> {
+    if (!this.nuevoOperarioNombre.trim() || !this.nuevoOperarioCi.trim()) {
+      this.store.toast('warn', 'Datos incompletos', 'Ingresa nombre completo y CI del operario.');
+      return;
+    }
+    const ok = await this.store.crearOperario({
+      nombre: this.nuevoOperarioNombre.trim(),
+      ci: this.nuevoOperarioCi.trim().toUpperCase(),
+      cargo: this.nuevoOperarioCargo.trim()
+    });
+    if (ok) {
+      this.mostrarModalOperario.set(false);
+    }
+  }
+
+  iniciarEdicionUmbral(p: Parcela): void {
+    this.editUmbralParcelaId.set(p.id);
+    this.umbralEditValor = p.umbralHumedadMinPct;
+  }
+
+  cancelarEdicionUmbral(): void {
+    this.editUmbralParcelaId.set(null);
+  }
+
+  async guardarUmbralParcela(p: Parcela): Promise<void> {
+    const ok = await this.store.actualizarUmbralParcela(p, Number(this.umbralEditValor));
+    if (ok) {
+      this.editUmbralParcelaId.set(null);
+    }
+  }
+
+  trackByHumedadParcela(_index: number, hp: { parcela: Parcela }): number {
+    return hp.parcela.id;
+  }
+
+  getRolBadge(rol: string): string {
+    return this.i18n.t(`role.${rol}`);
+  }
+
+  logout(): void {
+    this.auth.logout();
+  }
+
+  formatearFecha(utc?: string): string {
+    if (!utc) return '--';
     try {
       const d = new Date(utc);
-      return d.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      return d.toLocaleTimeString(this.i18n.lang() === 'en' ? 'en-US' : 'es-BO', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      });
     } catch {
       return utc;
     }

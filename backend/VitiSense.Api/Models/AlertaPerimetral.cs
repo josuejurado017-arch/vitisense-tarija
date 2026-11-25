@@ -16,4 +16,8 @@ public class AlertaPerimetral
     public string MensajeIdUnico { get; set; } = string.Empty; // Deduplicación flooding fuera de ciclo
     public bool Atendida { get; set; } = false;
     public DateTime? FechaAtencionUtc { get; set; }
+
+    // Auditoría de usuario que atendió la alerta
+    public int? UsuarioAtencionId { get; set; }
+    public UsuarioSistema? UsuarioAtencion { get; set; }
 }

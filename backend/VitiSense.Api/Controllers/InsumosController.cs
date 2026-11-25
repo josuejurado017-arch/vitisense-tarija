@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VitiSense.Api.Data;
@@ -7,6 +8,7 @@ namespace VitiSense.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class InsumosController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
@@ -19,10 +21,26 @@ public class InsumosController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
+        var ocultarCostos = User.IsInRole(RolesUsuario.OperarioCampo);
         var insumos = await _context.Insumos
+            .AsNoTracking()
             .OrderBy(i => i.Categoria)
             .ThenBy(i => i.Nombre)
             .ToListAsync();
+
+        if (ocultarCostos)
+        {
+            return Ok(insumos.Select(i => new
+            {
+                i.Id,
+                i.Nombre,
+                i.Categoria,
+                i.StockActual,
+                i.Unidad,
+                i.StockMinimo,
+                CostoUnitarioBob = 0m
+            }));
+        }
 
         return Ok(insumos);
     }
@@ -39,6 +57,7 @@ public class InsumosController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Create([FromBody] InsumoAgricola insumo)
     {
         if (string.IsNullOrWhiteSpace(insumo.Nombre))
@@ -53,6 +72,7 @@ public class InsumosController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Update(int id, [FromBody] InsumoAgricola insumo)
     {
         var existing = await _context.Insumos.FindAsync(id);
@@ -73,6 +93,7 @@ public class InsumosController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Delete(int id)
     {
         var insumo = await _context.Insumos.FindAsync(id);
@@ -84,6 +105,6 @@ public class InsumosController : ControllerBase
         _context.Insumos.Remove(insumo);
         await _context.SaveChangesAsync();
 
-        return Ok(new { mensaje = $"Insumo {insumo.Nombre} eliminado con éxito." });
+        return Ok(new { mensaje = $"Insumo {insumo.Nombre} eliminado con exito." });
     }
 }

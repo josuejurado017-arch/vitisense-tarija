@@ -24,4 +24,8 @@ public class LaborCampo
     public double CantidadUsada { get; set; }
     public decimal CostoTotalBob { get; set; }
     public string? Notas { get; set; }
+
+    // Auditoría de Usuario del Sistema que registró la labor
+    public int? UsuarioId { get; set; }
+    public UsuarioSistema? Usuario { get; set; }
 }

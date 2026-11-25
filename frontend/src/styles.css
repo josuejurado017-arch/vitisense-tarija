@@ -1,4 +1,4 @@
-/* Global Styles VitiSense Tarija */
+/* Global Styles VitiSense Tarija — Industrial Agrotech */
 * {
   margin: 0;
   padding: 0;
@@ -9,27 +9,27 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #070c10;
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  color: #e6f1f5;
+  background-color: #0F1419;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  color: #E8EDF2;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Scrollbar táctico oscuro */
+/* Scrollbar industrial sobrio */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.3);
+  background: #0F1419;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(0, 240, 181, 0.25);
+  background: #2D3843;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 240, 181, 0.5);
+  background: #425261;
 }

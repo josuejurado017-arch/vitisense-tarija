@@ -1,8 +1,12 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Npgsql;
+using System.Text;
 using System.Text.Json.Serialization;
 using VitiSense.Api.Data;
+using VitiSense.Api.Services;
 
 var options = new WebApplicationOptions
 {
@@ -31,7 +35,36 @@ builder.Services.AddCors(options =>
     });
 });
 
-// 3. Swagger / OpenAPI con Metadatos Agrotech
+// 3. Autenticación JWT y Autorización RBAC
+var jwtKey = builder.Configuration["Jwt:Key"] ?? "VitiSenseTarijaTacticalAgroSecretKey2026SecureJWTKeyValleCentralTolomosaUriondo!";
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "VitiSenseTarija";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "VitiSenseApp";
+
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+})
+.AddJwtBearer(options =>
+{
+    options.RequireHttpsMetadata = false;
+    options.SaveToken = true;
+    options.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+        ValidateIssuer = true,
+        ValidIssuer = jwtIssuer,
+        ValidateAudience = true,
+        ValidAudience = jwtAudience,
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.FromMinutes(5)
+    };
+});
+
+builder.Services.AddAuthorization();
+
+// 4. Swagger / OpenAPI con Metadatos Agrotech y Soporte Bearer JWT
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -46,9 +79,34 @@ builder.Services.AddSwaggerGen(c =>
             Email = "iot@vitisense-tarija.bo"
         }
     });
+
+    c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "Bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Ingrese el token JWT obtenido en /api/auth/login. Ejemplo: 'Bearer eyJhbGciOi...'"
+    });
+
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference
+                {
+                    Type = ReferenceType.SecurityScheme,
+                    Id = "Bearer"
+                }
+            },
+            Array.Empty<string>()
+        }
+    });
 });
 
-// 4. Configuración Resiliente de Base de Datos (Supabase con Fallback a PostgreSQL Local)
+// 5. Configuración Resiliente de Base de Datos (Supabase con Fallback a PostgreSQL Local)
 var supabaseConfigConn = builder.Configuration.GetConnectionString("SupabaseConnection") ?? "";
 var localConfigConn = builder.Configuration.GetConnectionString("LocalPostgresConnection") ?? "";
 
@@ -122,9 +180,11 @@ builder.Services.AddDbContext<VitiSenseDbContext>(options =>
     options.UseNpgsql(resolvedConnectionString);
 });
 
+builder.Services.AddScoped<IaAgronomicaService>();
+
 var app = builder.Build();
 
-// 5. Inicialización de Base de Datos y Semilla de Datos
+// 6. Inicialización de Base de Datos y Semilla de Datos
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<VitiSenseDbContext>();
@@ -137,7 +197,7 @@ using (var scope = app.Services.CreateScope())
 
         logger.LogInformation("Sembrando datos iniciales del Valle Central de Tarija...");
         await DbInitializer.SeedAsync(db);
-        logger.LogInformation("Base de datos lista con 1 Gateway, 12 Nodos, Parcelas, Insumos, Operarios y Lotes.");
+        logger.LogInformation("Base de datos lista con Usuarios RBAC, Gateway, Nodos, Parcelas, Insumos, Operarios y Lotes.");
     }
     catch (Exception ex)
     {
@@ -145,7 +205,7 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-// 6. Pipeline de la Aplicación
+// 7. Pipeline de la Aplicación
 app.UseCors("VitiSenseCorsPolicy");
 
 // Normalizar versión OpenAPI 3.0.4 a 3.0.1 para plena compatibilidad con Swagger UI regex
@@ -184,6 +244,8 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.UseRouting();
+
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

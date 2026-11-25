@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
 using VitiSense.Api.Models;
@@ -8,6 +10,7 @@ namespace VitiSense.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class LaboresController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
@@ -20,10 +23,12 @@ public class LaboresController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
+        var ocultarCostos = User.IsInRole(RolesUsuario.OperarioCampo);
         var labores = await _context.Labores
             .Include(l => l.Parcela)
             .Include(l => l.Operario)
             .Include(l => l.Insumo)
+            .Include(l => l.Usuario)
             .OrderByDescending(l => l.FechaUtc)
             .Select(l => new
             {
@@ -40,8 +45,10 @@ public class LaboresController : ControllerBase
                 InsumoNombre = l.Insumo != null ? l.Insumo.Nombre : null,
                 InsumoUnidad = l.Insumo != null ? l.Insumo.Unidad : null,
                 l.CantidadUsada,
-                l.CostoTotalBob,
-                l.Notas
+                CostoTotalBob = ocultarCostos ? 0m : l.CostoTotalBob,
+                l.Notas,
+                UsuarioRegistro = l.Usuario != null ? l.Usuario.NombreCompleto : null,
+                UsuarioRol = l.Usuario != null ? l.Usuario.Rol : null
             })
             .ToListAsync();
 
@@ -55,6 +62,7 @@ public class LaboresController : ControllerBase
             .Include(l => l.Parcela)
             .Include(l => l.Operario)
             .Include(l => l.Insumo)
+            .Include(l => l.Usuario)
             .FirstOrDefaultAsync(l => l.Id == id);
 
         if (labor == null)
@@ -69,6 +77,7 @@ public class LaboresController : ControllerBase
     /// Registra una labor agronómica descontando automáticamente el stock del insumo utilizado.
     /// </summary>
     [HttpPost]
+    [Authorize(Roles = $"{RolesUsuario.OperarioCampo},{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Create([FromBody] LaborCreateDto dto)
     {
         if (dto.ParcelaId <= 0 || dto.OperarioId <= 0)
@@ -134,34 +143,90 @@ public class LaboresController : ControllerBase
             Notas = dto.Notas
         };
 
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!string.IsNullOrEmpty(userIdClaim) && int.TryParse(userIdClaim, out var userId))
+        {
+            labor.UsuarioId = userId;
+        }
+
         await _context.Labores.AddAsync(labor);
+
+        // Efecto físico en telemetría de campo:
+        // Si se ejecuta Riego o Fertirriego, los sensores capacitivos de la parcela registran el incremento de humedad radicular.
+        // Si se ejecuta Mantenimiento Nodos, se restablece la batería solar/18650 de los nodos del sector.
+        var nombreParcela = parcela.Nombre.ToLowerInvariant();
+        var todosNodos = await _context.Nodos.Where(n => n.NivelCascada > 0).ToListAsync();
+        var nodosParcela = todosNodos.Where(n =>
+            ((nombreParcela.Contains("norte") || nombreParcela.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
+            ((nombreParcela.Contains("central") || nombreParcela.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
+            ((nombreParcela.Contains("quebrada") || nombreParcela.Contains("perimetral") || nombreParcela.Contains("uriondo")) && n.PosicionZ3D >= 36)
+        ).ToList();
+
+        if (labor.TipoLabor.Contains("Riego", StringComparison.OrdinalIgnoreCase) ||
+            labor.TipoLabor.Contains("Fertirriego", StringComparison.OrdinalIgnoreCase))
+        {
+            var rnd = new Random();
+            foreach (var nodo in nodosParcela)
+            {
+                await _context.Lecturas.AddAsync(new LecturaTelemetria
+                {
+                    NodoId = nodo.Id,
+                    FechaHoraUtc = DateTime.UtcNow,
+                    TemperaturaSueloC = Math.Round(18.8 + rnd.NextDouble() * 1.4, 2),
+                    HumedadSueloPct = Math.Round(Math.Max(parcela.UmbralHumedadMinPct + 6.5, 44.5) + rnd.NextDouble() * 2.5, 2),
+                    TemperaturaAmbienteC = 23.4,
+                    HumedadAmbientePct = 46.0,
+                    GasHumoPpm = nodo.TieneSensorHumoMq2 ? 14.0 : 0.0,
+                    VoltajeBateria = Math.Round(3.55 + (nodo.PorcentajeBateria / 100.0) * 0.65, 2),
+                    FlagsEstado = 0b00000100
+                });
+            }
+
+            var idsNodos = nodosParcela.Select(n => n.Id).ToList();
+            var alertasHidricas = await _context.Alertas
+                .Where(a => !a.Atendida && a.TipoAlerta == "EstresHidricoSevero" && idsNodos.Contains(a.NodoOrigenId))
+                .ToListAsync();
+            foreach (var al in alertasHidricas)
+            {
+                al.Atendida = true;
+                al.FechaAtencionUtc = DateTime.UtcNow;
+                al.UsuarioAtencionId = labor.UsuarioId;
+            }
+        }
+        else if (labor.TipoLabor.Contains("Mantenimiento", StringComparison.OrdinalIgnoreCase))
+        {
+            var idsNodos = nodosParcela.Select(n => n.Id).ToList();
+            foreach (var nodo in nodosParcela)
+            {
+                if (nodo.PorcentajeBateria < 85) nodo.PorcentajeBateria = 96;
+                if (nodo.Estado == "DeepSleep" || nodo.Estado == "PerdidaSincronia") nodo.Estado = "Activo";
+            }
+
+            var alertasBat = await _context.Alertas
+                .Where(a => !a.Atendida && a.TipoAlerta == "BateriaCritica" && idsNodos.Contains(a.NodoOrigenId))
+                .ToListAsync();
+            foreach (var al in alertasBat)
+            {
+                al.Atendida = true;
+                al.FechaAtencionUtc = DateTime.UtcNow;
+                al.UsuarioAtencionId = labor.UsuarioId;
+            }
+        }
+
         await _context.SaveChangesAsync();
 
         return StatusCode(201, new
         {
-            mensaje = "Labor registrada con éxito y stock descontado.",
+            mensaje = "Labor registrada con exito y stock descontado.",
             laborId = labor.Id,
             parcela = parcela.Nombre,
             operario = operario.Nombre,
             tipoLabor = labor.TipoLabor,
             insumoUtilizado = insumo != null ? insumo.Nombre : "Ninguno",
             stockRestante = insumo != null ? insumo.StockActual : (double?)null,
-            costoTotalBob = labor.CostoTotalBob
+            costoTotalBob = User.IsInRole(RolesUsuario.OperarioCampo) ? 0m : labor.CostoTotalBob
         });
     }
 
-    [HttpDelete("{id}")]
-    public async Task<IActionResult> Delete(int id)
-    {
-        var labor = await _context.Labores.FindAsync(id);
-        if (labor == null)
-        {
-            return NotFound(new { mensaje = $"Labor con ID {id} no encontrada." });
-        }
-
-        _context.Labores.Remove(labor);
-        await _context.SaveChangesAsync();
-
-        return Ok(new { mensaje = $"Labor {id} eliminada con éxito." });
-    }
+    // Politica de inmutabilidad: no existe borrado fisico de labores de campo completadas (auditoria permanente).
 }

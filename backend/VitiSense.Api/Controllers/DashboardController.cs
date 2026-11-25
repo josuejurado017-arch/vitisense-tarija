@@ -1,12 +1,16 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
+using VitiSense.Api.Models;
 
 namespace VitiSense.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class DashboardController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
@@ -56,12 +60,27 @@ public class DashboardController : ControllerBase
             CostoTotalLaboresBob = labores.Sum(l => l.CostoTotalBob)
         };
 
-        // Humedad por parcela basada en lecturas actuales
+        // Humedad por cuartel basada en lecturas reales de los nodos asignados a cada sector espacial
+        var lecturaPorNodo = ultimasLecturas.ToDictionary(l => l.NodoId);
         var humProm = ultimasLecturas.Count > 0 ? ultimasLecturas.Average(l => l.HumedadSueloPct) : 40.0;
-        foreach (var p in parcelas)
+        foreach (var p in parcelas.OrderBy(x => x.Id))
         {
-            var offset = (p.Id % 3 - 1) * 3.5;
-            var humParcela = Math.Round(Math.Clamp(humProm + offset, 20.0, 70.0), 1);
+            var np = p.Nombre.ToLowerInvariant();
+            var nodosCuartel = nodos.Where(n =>
+                ((np.Contains("norte") || np.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
+                ((np.Contains("central") || np.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
+                ((np.Contains("quebrada") || np.Contains("perimetral") || np.Contains("uriondo")) && n.PosicionZ3D >= 36)
+            ).ToList();
+
+            var lecturasCuartel = nodosCuartel
+                .Where(n => lecturaPorNodo.ContainsKey(n.Id))
+                .Select(n => lecturaPorNodo[n.Id].HumedadSueloPct)
+                .ToList();
+
+            var humParcela = lecturasCuartel.Count > 0
+                ? Math.Round(lecturasCuartel.Average(), 1)
+                : Math.Round(humProm, 1);
+
             kpis.HumedadPorParcela.Add(new ParcelaHumedadKpi
             {
                 ParcelaId = p.Id,
@@ -81,6 +100,7 @@ public class DashboardController : ControllerBase
     {
         var query = _context.Alertas
             .Include(a => a.NodoOrigen)
+            .Include(a => a.UsuarioAtencion)
             .AsQueryable();
 
         if (soloActivas)
@@ -100,7 +120,8 @@ public class DashboardController : ControllerBase
                 a.ValorDetectado,
                 a.MensajeIdUnico,
                 a.Atendida,
-                a.FechaAtencionUtc
+                a.FechaAtencionUtc,
+                AtendidaPor = a.UsuarioAtencion != null ? a.UsuarioAtencion.NombreCompleto : null
             })
             .ToListAsync();
 
@@ -108,6 +129,7 @@ public class DashboardController : ControllerBase
     }
 
     [HttpPut("alertas/{id}/atender")]
+    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> AtenderAlerta(int id)
     {
         var alerta = await _context.Alertas.Include(a => a.NodoOrigen).FirstOrDefaultAsync(a => a.Id == id);
@@ -118,6 +140,12 @@ public class DashboardController : ControllerBase
 
         alerta.Atendida = true;
         alerta.FechaAtencionUtc = DateTime.UtcNow;
+
+        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!string.IsNullOrEmpty(userIdClaim) && int.TryParse(userIdClaim, out var userId))
+        {
+            alerta.UsuarioAtencionId = userId;
+        }
 
         if (alerta.NodoOrigen != null && alerta.NodoOrigen.Estado == "AlertaIncendio")
         {

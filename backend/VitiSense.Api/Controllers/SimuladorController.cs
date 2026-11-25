@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VitiSense.Api.Data;
@@ -8,6 +9,7 @@ namespace VitiSense.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize(Roles = RolesUsuario.SoporteIoTVitiSense)]
 public class SimuladorController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
@@ -36,35 +38,48 @@ public class SimuladorController : ControllerBase
         var ahora = DateTime.UtcNow;
         var tramas = new List<TramaNodoDto>();
 
+        var ultimasPorNodo = await _context.Lecturas
+            .GroupBy(l => l.NodoId)
+            .Select(g => g.OrderByDescending(l => l.FechaHoraUtc).FirstOrDefault()!)
+            .ToDictionaryAsync(l => l.NodoId);
+
         // Simular lecturas ambientales para el Valle Central de Tarija (Tolomosa / Uriondo)
-        // Temperatura media: 18°C a 27°C, Humedad suelo: 32% a 54%
+        // Evolucionando con realismo sobre la humedad actual de cada sector
         foreach (var nodo in nodos)
         {
-            // Variación leve de batería (descarga leve o recarga solar)
             var deltaBateria = _rnd.Next(-1, 2);
             nodo.PorcentajeBateria = Math.Clamp(nodo.PorcentajeBateria + deltaBateria, 20, 100);
-
-            // RSSI con fluctuación de canal RF
             nodo.RssiDbm = -65 - (nodo.NivelCascada * 5) + _rnd.Next(-3, 4);
 
-            // Estado
             if (nodo.Estado != "AlertaIncendio")
             {
                 nodo.Estado = "Activo";
             }
 
+            ultimasPorNodo.TryGetValue(nodo.Id, out var prev);
+            double baseHum = prev?.HumedadSueloPct ?? 40.0;
+            double baseTempSuelo = prev?.TemperaturaSueloC ?? 20.0;
+
+            // Ligera evapotranspiración (-0.3%) + variación de sensor ADC
+            double nuevaHum = Math.Clamp(Math.Round(baseHum - 0.25 + (_rnd.NextDouble() - 0.45) * 1.1, 2), 21.0, 58.0);
+            double nuevaTempSuelo = Math.Clamp(Math.Round(baseTempSuelo + (_rnd.NextDouble() - 0.48) * 0.6, 2), 14.0, 31.0);
+
+            byte flags = 0b00000100; // Sync OK
+            if (nuevaHum < 35.0) flags |= 0b00000010; // Déficit hídrico
+            if (nodo.PorcentajeBateria < 40) flags |= 0b00000001; // Batería baja
+
             var lectura = new TramaNodoDto
             {
                 CodigoNodo = nodo.CodigoNodo,
-                TemperaturaSueloC = Math.Round(17.5 + (_rnd.NextDouble() * 5.0), 2),
-                HumedadSueloPct = Math.Round(35.0 + (_rnd.NextDouble() * 18.0), 2),
-                TemperaturaAmbienteC = Math.Round(22.0 + (_rnd.NextDouble() * 6.0), 2),
-                HumedadAmbientePct = Math.Round(38.0 + (_rnd.NextDouble() * 15.0), 2),
-                GasHumoPpm = nodo.TieneSensorHumoMq2 ? Math.Round(12.0 + (_rnd.NextDouble() * 15.0), 2) : 0.0,
-                VoltajeBateria = Math.Round(3.6 + ((nodo.PorcentajeBateria / 100.0) * 0.6), 2),
+                TemperaturaSueloC = nuevaTempSuelo,
+                HumedadSueloPct = nuevaHum,
+                TemperaturaAmbienteC = Math.Round(22.5 + (_rnd.NextDouble() * 4.5), 2),
+                HumedadAmbientePct = Math.Round(38.0 + (_rnd.NextDouble() * 12.0), 2),
+                GasHumoPpm = nodo.TieneSensorHumoMq2 ? Math.Round(12.0 + (_rnd.NextDouble() * 14.0), 2) : 0.0,
+                VoltajeBateria = Math.Round(3.50 + ((nodo.PorcentajeBateria / 100.0) * 0.68), 2),
                 PorcentajeBateria = nodo.PorcentajeBateria,
                 RssiDbm = nodo.RssiDbm,
-                FlagsEstado = 0b00000100 // Sync ok
+                FlagsEstado = flags
             };
             tramas.Add(lectura);
         }
