@@ -14,7 +14,7 @@ export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo';
 /** Nodos fuera de servicio: se dibujan en 3D pero no aportan telemetria a mapas, promedios ni IA. */
 export const ESTADOS_NODO_FUERA_SERVICIO: readonly string[] = ['EnMantenimiento', 'Reemplazado'];
 export const nodoOperativo = (n: { estado: string }): boolean => !ESTADOS_NODO_FUERA_SERVICIO.includes(n.estado);
-export type Vista = 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto';
+export type Vista = 'vivo' | 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto';
 export type PerfilTopografico = 'PoligonoQuebrada' | 'ValleEnL' | 'TerrazaRio';
 
 export interface FincaVinedo {
@@ -317,6 +317,11 @@ export interface PaqueteLog {
   fechaHoraUtc: string;
   temperaturaSueloC: number;
   humedadSueloPct: number;
+  temperaturaAmbienteC?: number;
+  humedadAmbientePct?: number;
+  /** Presente solo en lecturas del enlace en vivo de hardware real. */
+  humedadSueloCrudaPct?: number | null;
+  sueloRawAdc?: number | null;
   gasHumoPpm: number;
   lluviaMm?: number;
   voltajeBateria: number;

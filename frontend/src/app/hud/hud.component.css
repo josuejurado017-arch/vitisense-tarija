@@ -1117,6 +1117,16 @@
   pointer-events: auto;
 }
 .dash-root.dash-oculto { display: none; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #10B981; margin-right: 6px; display: inline-block; }
+.vivo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.vivo-card { background: #161D24; border: 1px solid #26303A; border-radius: 8px; padding: 14px; }
+.vivo-card-head h3 { margin: 0 0 2px; font-size: 1rem; }
+.vivo-estado { font-size: .76rem; color: #8E9BA8; }
+.vivo-estado.en-vivo { color: #10B981; }
+.vivo-estado.demorado { color: #D97706; }
+.vivo-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1C252E; font-size: .84rem; }
+.vivo-row-sub { border-bottom: none; color: #8E9BA8; font-size: .76rem; }
+.vivo-row > :last-child { white-space: nowrap; margin-left: 8px; }
 .raw-metric-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0; }
 .raw-metric-row .m-sub, .raw-metric-row .m-val { display: block; }
 

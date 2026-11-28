@@ -106,6 +106,9 @@
       <button class="nav-btn" [class.active]="vistaActual() === 'dashboard' && store.vista() === null" (click)="verResumen()">
         {{ i18n.t('nav.resumen') }}
       </button>
+      <button class="nav-btn nav-btn-live" [class.active]="store.vista() === 'vivo'" (click)="alternarVista('vivo')">
+        <span class="live-dot"></span>{{ i18n.t('nav.vivo') }}
+      </button>
       <button class="nav-btn" [class.active]="store.vista() === 'ordenes'" (click)="alternarVista('ordenes')">
         {{ i18n.t('nav.ordenes') }}
         <span class="nav-count" *ngIf="store.ordenesPendientes().length > 0">{{ store.ordenesPendientes().length }}</span>
@@ -362,6 +365,88 @@
   <div class="dash-grid">
     <!-- Columna principal (68%): modulo activo de la barra de navegacion -->
     <div class="dash-main">
+
+<!-- ====================================================================== -->
+<!-- MONITOR EN VIVO DEL HARDWARE REAL (mismos campos que la API del nodo)  -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'vivo'">
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">{{ i18n.t('vivo.badge') }}</span>
+      <h2>{{ i18n.t('vivo.title') }}</h2>
+      <p class="subtext">{{ i18n.t('vivo.subtitle') }}</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn-close" aria-label="Close" (click)="alternarVista('vivo')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="empty-state" *ngIf="nodosVivo().length === 0">
+    <p class="subtext">{{ i18n.t('vivo.sinNodos') }}</p>
+  </div>
+
+  <div class="vivo-grid">
+    <div class="vivo-card" *ngFor="let n of nodosVivo()">
+      <div class="vivo-card-head">
+        <h3>{{ i18n.t('vivo.nodo') }} {{ n.codigoNodo }}</h3>
+        <span class="vivo-estado"
+              [class.en-vivo]="n.ultimaLectura?.humedadSueloCrudaPct != null && (segundosDesde(n.ultimaLectura?.fechaHoraUtc) ?? 999) <= 30"
+              [class.demorado]="n.ultimaLectura?.humedadSueloCrudaPct != null && (segundosDesde(n.ultimaLectura?.fechaHoraUtc) ?? 999) > 30">
+          {{ i18n.tv(n.estado) }}
+          <ng-container *ngIf="n.ultimaLectura?.humedadSueloCrudaPct != null; else sinVivo">
+            ({{ i18n.t('vivo.ultima') }} {{ segundosDesde(n.ultimaLectura?.fechaHoraUtc) }} s)
+          </ng-container>
+          <ng-template #sinVivo>({{ i18n.t('vivo.sinDatos') }})</ng-template>
+        </span>
+      </div>
+      <ng-container *ngIf="n.ultimaLectura?.humedadSueloCrudaPct != null">
+        <div class="vivo-row"><span>{{ i18n.t('vivo.tempAire') }}</span><strong class="font-mono">{{ n.ultimaLectura?.temperaturaAmbienteC?.toFixed(1) }} °C</strong></div>
+        <div class="vivo-row"><span>{{ i18n.t('vivo.humAire') }}</span><strong class="font-mono">{{ n.ultimaLectura?.humedadAmbientePct?.toFixed(0) }} %</strong></div>
+        <div class="vivo-row"><span>{{ i18n.t('vivo.humSuelo') }}</span><strong class="font-mono">{{ n.ultimaLectura?.humedadSueloCrudaPct?.toFixed(0) }} %</strong></div>
+        <div class="vivo-row"><span>{{ i18n.t('vivo.sueloRaw') }}</span><strong class="font-mono">{{ n.ultimaLectura?.sueloRawAdc ?? '--' }}</strong></div>
+        <div class="vivo-row vivo-row-sub"><span>{{ i18n.t('vivo.suavizada') }}</span><span class="font-mono emerald">{{ n.ultimaLectura?.humedadSueloPct?.toFixed(1) }} %</span></div>
+      </ng-container>
+    </div>
+  </div>
+
+  <div class="sub-header" style="margin-top: 18px">
+    <span>{{ i18n.t('vivo.ultimas') }}</span>
+  </div>
+  <div class="empty-state" *ngIf="lecturasVivo().length === 0">
+    <p class="subtext">{{ i18n.t('vivo.sinLecturas') }}</p>
+  </div>
+  <div class="table-scroll" *ngIf="lecturasVivo().length > 0">
+    <table class="tactical-table">
+      <thead>
+        <tr>
+          <th>{{ i18n.t('vivo.colHora') }}</th>
+          <th>{{ i18n.t('vivo.colNodo') }}</th>
+          <th>{{ i18n.t('vivo.colAireC') }}</th>
+          <th>{{ i18n.t('vivo.colAirePct') }}</th>
+          <th>{{ i18n.t('vivo.colSueloPct') }}</th>
+          <th>{{ i18n.t('vivo.colSueloRaw') }}</th>
+          <th>{{ i18n.t('vivo.colSuavizada') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let l of lecturasVivo()">
+          <td class="font-mono">{{ horaLocal(l.fechaHoraUtc) }}</td>
+          <td class="font-mono">{{ l.codigoNodo }}</td>
+          <td class="font-mono">{{ l.temperaturaAmbienteC?.toFixed(1) }}</td>
+          <td class="font-mono">{{ l.humedadAmbientePct?.toFixed(0) }}</td>
+          <td class="font-mono">{{ l.humedadSueloCrudaPct?.toFixed(0) }}</td>
+          <td class="font-mono">{{ l.sueloRawAdc ?? '--' }}</td>
+          <td class="font-mono emerald">{{ l.humedadSueloPct.toFixed(1) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
 
 <!-- ====================================================================== -->
 <!-- RESUMEN OPERATIVO Y TRAZABILIDAD DE LOTES (PROBLEMATICA P2)            -->

@@ -32,6 +32,37 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   readonly subtabIa = signal<'prediccion' | 'benchmark' | 'etica'>('prediccion');
   readonly subtabInfra = signal<'gateways' | 'nodos' | 'tickets'>('gateways');
 
+  // --- Monitor en vivo del hardware real (mismos campos que la API del nodo) ----------------
+  /** Reloj de 1 s para "ultima lectura hace X s". */
+  readonly ahoraMs = signal(Date.now());
+  private relojHandle = setInterval(() => this.ahoraMs.set(Date.now()), 1000);
+  private vivoHandle: ReturnType<typeof setInterval> | null = null;
+
+  /** Nodos operativos de la finca activa con su ultima lectura. */
+  readonly nodosVivo = computed(() =>
+    this.store.nodosCampo()
+      .filter(n => nodoOperativo(n))
+      .sort((a, b) => a.codigoNodo.localeCompare(b.codigoNodo, undefined, { numeric: true }))
+  );
+
+  /** Ultimas lecturas recibidas por el enlace en vivo (las que traen el dato crudo del sensor). */
+  readonly lecturasVivo = computed(() =>
+    this.store.logPaquetes().filter(l => l.humedadSueloCrudaPct != null).slice(0, 20)
+  );
+
+  segundosDesde(utc?: string): number | null {
+    if (!utc) return null;
+    return Math.max(0, Math.round((this.ahoraMs() - new Date(utc).getTime()) / 1000));
+  }
+
+  /** Hora local en formato AAAA-MM-DD HH:MM:SS, igual que el monitor del hardware. */
+  horaLocal(utc?: string): string {
+    if (!utc) return '--';
+    const d = new Date(utc);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+
   // Modo de interfaz: Dashboard Operativo (por defecto) o Gemelo Digital 3D a pantalla completa
   readonly vistaActual = signal<'dashboard' | '3d'>('dashboard');
 
@@ -110,6 +141,17 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   fincaPerfil: PerfilTopografico = 'ValleEnL';
 
   constructor() {
+    // Mientras el Monitor en vivo esta abierto se refresca cada 2 s (ademas del polling general)
+    effect(() => {
+      const abierto = this.store.vista() === 'vivo' && this.vistaActual() === 'dashboard';
+      if (abierto && !this.vivoHandle) {
+        void this.store.refrescarVivo();
+        this.vivoHandle = setInterval(() => void this.store.refrescarVivo(), 2000);
+      } else if (!abierto && this.vivoHandle) {
+        clearInterval(this.vivoHandle);
+        this.vivoHandle = null;
+      }
+    });
     // Al seleccionar un nodo o cuartel (desde un modulo o el arbol ESP-NOW) se abre el Gemelo 3D
     effect(() => {
       const nodo = this.store.nodoSeleccionadoId();
@@ -149,7 +191,11 @@ export class HudComponent implements AfterViewInit, OnDestroy {
     this.topbarObserver.observe(topbar);
   }
 
-  ngOnDestroy(): void { this.topbarObserver?.disconnect(); }
+  ngOnDestroy(): void {
+    this.topbarObserver?.disconnect();
+    clearInterval(this.relojHandle);
+    if (this.vivoHandle) clearInterval(this.vivoHandle);
+  }
 
   onCambiarFinca(event: Event): void {
     const val = Number((event.target as HTMLSelectElement).value);

@@ -203,6 +203,19 @@ export class VitiStore {
     this.ticketsSoporte.set(tickets);
   }
 
+  /** Refresco liviano del Monitor en vivo: solo nodos y ultimas lecturas de la finca activa. */
+  async refrescarVivo(): Promise<void> {
+    try {
+      const fId = this.fincaActivaId();
+      const [nodos, log] = await Promise.all([this.api.nodos(fId), this.api.logPaquetes(60, fId)]);
+      if (this.fincaActivaId() !== fId) return;
+      this.nodos.set(nodos);
+      this.logPaquetes.set(log);
+    } catch {
+      // Se reintenta en el siguiente ciclo
+    }
+  }
+
   async refrescarTelemetria(): Promise<void> {
     try {
       const fId = this.fincaActivaId();
