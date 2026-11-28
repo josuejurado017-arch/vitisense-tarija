@@ -19,14 +19,22 @@ public class NodosController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] int? fincaId = null)
     {
-        var nodos = await _context.Nodos
+        var query = _context.Nodos.AsQueryable();
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            query = query.Where(n => n.FincaId == fincaId.Value);
+        }
+
+        var nodos = await query
             .OrderBy(n => n.NivelCascada)
             .ThenBy(n => n.CodigoNodo)
             .Select(n => new
             {
                 n.Id,
+                n.FincaId,
+                n.ParcelaId,
                 n.CodigoNodo,
                 n.Latitud,
                 n.Longitud,
@@ -102,6 +110,8 @@ public class NodosController : ControllerBase
 
         var nodo = new NodoCampo
         {
+            FincaId = dto.FincaId > 0 ? dto.FincaId : 1,
+            ParcelaId = dto.ParcelaId,
             CodigoNodo = code,
             Latitud = dto.Latitud != 0 ? dto.Latitud : -21.5830 + (dto.PosicionZ3D * 0.00004),
             Longitud = dto.Longitud != 0 ? dto.Longitud : -64.7890 + (dto.PosicionX3D * 0.00004),
@@ -239,6 +249,8 @@ public class ActualizarEstadoDto
 
 public class NodoUpsertDto
 {
+    public int FincaId { get; set; } = 1;
+    public int? ParcelaId { get; set; }
     public string CodigoNodo { get; set; } = string.Empty;
     public double Latitud { get; set; }
     public double Longitud { get; set; }

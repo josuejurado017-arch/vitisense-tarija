@@ -173,7 +173,26 @@ const char* VITISENSE_ENDPOINT_OFFLINE = ""{endpointOffline}"";
 const char* VITISENSE_ENDPOINT_ALERTA  = ""{endpointAlerta}"";
 const char* VITISENSE_GATEWAY_ID       = ""{gw.CodigoGateway}"";
 const char* VITISENSE_API_KEY          = ""{gw.ApiKey}"";
-const int   SYNC_INTERVAL_MIN          = {gw.IntervaloSincronizacionMin};";
+const int   SYNC_INTERVAL_MIN          = {gw.IntervaloSincronizacionMin};
+
+// Ejemplo payload JSON HTTP POST (header X-Gateway-ApiKey)
+const char* VITISENSE_PAYLOAD_SAMPLE = R""json({{
+  ""gatewayId"": ""{gw.CodigoGateway}"",
+  ""slotId"": 4,
+  ""tramas"": [{{
+    ""codigoNodo"": ""V-01"",
+    ""temperaturaSueloC"": 20.5,
+    ""humedadSueloPct"": 38.2,
+    ""temperaturaAmbienteC"": 24.0,
+    ""humedadAmbientePct"": 44.0,
+    ""gasHumoPpm"": 0.0,
+    ""lluviaMm"": 0.0,
+    ""voltajeBateria"": 3.95,
+    ""porcentajeBateria"": 92,
+    ""rssiDbm"": -68,
+    ""flagsEstado"": 4
+  }}]
+}})json"";";
 
         return Ok(new
         {

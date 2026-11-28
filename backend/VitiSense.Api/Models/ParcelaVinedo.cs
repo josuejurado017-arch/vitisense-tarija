@@ -5,7 +5,12 @@ namespace VitiSense.Api.Models;
 public class ParcelaVinedo
 {
     public int Id { get; set; }
-    public string Nombre { get; set; } = string.Empty; // Tolomosa Norte, Uriondo Sur, Parcela Lazaretto
+    public int FincaId { get; set; } = 1;
+
+    [JsonIgnore]
+    public FincaVinedo? Finca { get; set; }
+
+    public string Nombre { get; set; } = string.Empty; // Cuartel Santa Ana Norte, etc.
     public string VariedadUva { get; set; } = string.Empty; // Syrah, Tannat, Moscatel de Alejandría
     public double Hectareas { get; set; }
     public double UmbralHumedadMinPct { get; set; }

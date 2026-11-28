@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
 using VitiSense.Api.Models;
@@ -21,14 +23,73 @@ public class GatewayController : ControllerBase
         _logger = logger;
     }
 
+    private const string ApiKeyHeader = "X-Gateway-ApiKey";
+
+    /// <summary>
+    /// Validacion opcional y consistente de X-Gateway-ApiKey para todos los endpoints de ingesta.
+    /// - Sin cabecera: se permite (compatibilidad con pruebas locales / simulador). Retorna (null, null).
+    /// - Con cabecera y gatewayId declarado: el gateway debe estar registrado y su ApiKey coincidir.
+    /// - Con cabecera sin gatewayId (alerta-flooding): la ApiKey debe pertenecer a un gateway registrado.
+    /// La comparacion usa tiempo constante para no filtrar informacion por timing.
+    /// </summary>
+    private async Task<(GatewayDispositivo? gateway, IActionResult? error)> ValidarApiKeyOpcionalAsync(string? gatewayIdDeclarado)
+    {
+        var apiKey = Request.Headers[ApiKeyHeader].FirstOrDefault()?.Trim();
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return (null, null);
+        }
+
+        var gateways = await _context.Gateways.ToListAsync();
+        GatewayDispositivo? gw;
+
+        if (!string.IsNullOrWhiteSpace(gatewayIdDeclarado))
+        {
+            var codigo = gatewayIdDeclarado.Trim().ToUpperInvariant();
+            gw = gateways.FirstOrDefault(g => g.CodigoGateway.ToUpperInvariant() == codigo);
+            if (gw == null)
+            {
+                _logger.LogWarning("Ingesta rechazada: gateway {Gateway} no registrado.", codigo);
+                return (null, Unauthorized(new { mensaje = $"El gateway {codigo} no esta registrado en GatewaysDispositivos." }));
+            }
+            if (!ApiKeyCoincide(gw.ApiKey, apiKey))
+            {
+                _logger.LogWarning("Ingesta rechazada: {Header} invalida para {Gateway}.", ApiKeyHeader, codigo);
+                return (null, Unauthorized(new { mensaje = $"{ApiKeyHeader} invalida para el gateway {gw.CodigoGateway}." }));
+            }
+            return (gw, null);
+        }
+
+        gw = gateways.FirstOrDefault(g => ApiKeyCoincide(g.ApiKey, apiKey));
+        if (gw == null)
+        {
+            _logger.LogWarning("Ingesta rechazada: {Header} no pertenece a ningun gateway registrado.", ApiKeyHeader);
+            return (null, Unauthorized(new { mensaje = $"{ApiKeyHeader} no corresponde a ningun gateway registrado." }));
+        }
+        return (gw, null);
+    }
+
+    private static bool ApiKeyCoincide(string? esperada, string recibida)
+    {
+        if (string.IsNullOrEmpty(esperada)) return false;
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(esperada),
+            Encoding.UTF8.GetBytes(recibida));
+    }
+
     /// <summary>
     /// Log de los últimos paquetes recibidos por el Gateway (lecturas más recientes con código de nodo).
     /// </summary>
     [HttpGet("log-paquetes")]
-    public async Task<IActionResult> LogPaquetes([FromQuery] int limite = 40)
+    public async Task<IActionResult> LogPaquetes([FromQuery] int limite = 40, [FromQuery] int? fincaId = null)
     {
-        var log = await _context.Lecturas
-            .AsNoTracking()
+        var query = _context.Lecturas.AsNoTracking().AsQueryable();
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            query = query.Where(l => l.Nodo != null && l.Nodo.FincaId == fincaId.Value);
+        }
+
+        var log = await query
             .OrderByDescending(l => l.FechaHoraUtc)
             .ThenByDescending(l => l.Id)
             .Take(Math.Clamp(limite, 1, 200))
@@ -41,6 +102,7 @@ public class GatewayController : ControllerBase
                 l.TemperaturaSueloC,
                 l.HumedadSueloPct,
                 l.GasHumoPpm,
+                l.LluviaMm,
                 l.VoltajeBateria,
                 l.FlagsEstado
             })
@@ -59,6 +121,9 @@ public class GatewayController : ControllerBase
         {
             return BadRequest(new { mensaje = "El paquete de telemetría no contiene tramas válidas." });
         }
+
+        var (gwAutenticado, errorApiKey) = await ValidarApiKeyOpcionalAsync(paquete.GatewayId);
+        if (errorApiKey != null) return errorApiKey;
 
         var nodos = await _context.Nodos.ToListAsync();
         var nodoMap = nodos.ToDictionary(n => n.CodigoNodo.ToUpperInvariant(), n => n);
@@ -89,6 +154,7 @@ public class GatewayController : ControllerBase
                 TemperaturaAmbienteC = trama.TemperaturaAmbienteC,
                 HumedadAmbientePct = trama.HumedadAmbientePct,
                 GasHumoPpm = trama.GasHumoPpm,
+                LluviaMm = Math.Max(0.0, Math.Round(trama.LluviaMm, 2)),
                 VoltajeBateria = trama.VoltajeBateria,
                 FlagsEstado = trama.FlagsEstado
             };
@@ -161,7 +227,8 @@ public class GatewayController : ControllerBase
         await _context.SaveChangesAsync();
 
         // Actualizar marca de conexion del Gateway fisico registrado si existe
-        var gwReg = await _context.Gateways.FirstOrDefaultAsync(g => g.CodigoGateway.ToUpper() == paquete.GatewayId.Trim().ToUpper());
+        var gwReg = gwAutenticado
+            ?? await _context.Gateways.FirstOrDefaultAsync(g => g.CodigoGateway.ToUpper() == paquete.GatewayId.Trim().ToUpper());
         if (gwReg != null)
         {
             gwReg.UltimaConexionUtc = DateTime.UtcNow;
@@ -193,15 +260,12 @@ public class GatewayController : ControllerBase
             return BadRequest(new { mensaje = "El lote offline no contiene paquetes buffered." });
         }
 
-        // Validacion opcional de X-Gateway-ApiKey si se envio en headers
-        var apiKeyHeader = Request.Headers["X-Gateway-ApiKey"].FirstOrDefault();
-        var gw = await _context.Gateways
-            .FirstOrDefaultAsync(g => g.CodigoGateway.ToUpper() == lote.GatewayId.Trim().ToUpper());
+        // Validacion opcional de X-Gateway-ApiKey (misma regla que ingesta-paquete y alerta-flooding)
+        var (gwAutenticado, errorApiKey) = await ValidarApiKeyOpcionalAsync(lote.GatewayId);
+        if (errorApiKey != null) return errorApiKey;
 
-        if (gw != null && !string.IsNullOrWhiteSpace(apiKeyHeader) && gw.ApiKey != apiKeyHeader.Trim())
-        {
-            return Unauthorized(new { mensaje = $"X-Gateway-ApiKey invalida para el gateway {gw.CodigoGateway}." });
-        }
+        var gw = gwAutenticado ?? await _context.Gateways
+            .FirstOrDefaultAsync(g => g.CodigoGateway.ToUpper() == lote.GatewayId.Trim().ToUpper());
 
         var nodos = await _context.Nodos.ToListAsync();
         var nodoMap = nodos.ToDictionary(n => n.CodigoNodo.ToUpperInvariant(), n => n);
@@ -244,6 +308,7 @@ public class GatewayController : ControllerBase
                     TemperaturaAmbienteC = trama.TemperaturaAmbienteC,
                     HumedadAmbientePct = trama.HumedadAmbientePct,
                     GasHumoPpm = trama.GasHumoPpm,
+                    LluviaMm = Math.Max(0.0, Math.Round(trama.LluviaMm, 2)),
                     VoltajeBateria = trama.VoltajeBateria,
                     FlagsEstado = trama.FlagsEstado
                 });
@@ -297,6 +362,10 @@ public class GatewayController : ControllerBase
             return BadRequest(new { mensaje = "El campo MensajeIdUnico es obligatorio para deduplicar flooding." });
         }
 
+        // La autenticacion va antes de la deduplicacion para no revelar MensajeIds a emisores no autorizados
+        var (gwAutenticado, errorApiKey) = await ValidarApiKeyOpcionalAsync(null);
+        if (errorApiKey != null) return errorApiKey;
+
         // Deduplicación en O(1) vía índice único
         var existe = await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == alertaDto.MensajeIdUnico);
         if (existe)
@@ -344,6 +413,12 @@ public class GatewayController : ControllerBase
             FlagsEstado = 0b00001000 // Flag de alerta MQ-2
         };
         await _context.Lecturas.AddAsync(lecturaInmediata);
+
+        if (gwAutenticado != null)
+        {
+            gwAutenticado.UltimaConexionUtc = DateTime.UtcNow;
+            gwAutenticado.Estado = "EnLinea";
+        }
 
         await _context.SaveChangesAsync();
 

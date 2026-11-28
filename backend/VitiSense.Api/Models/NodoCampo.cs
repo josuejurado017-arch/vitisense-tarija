@@ -5,7 +5,14 @@ namespace VitiSense.Api.Models;
 public class NodoCampo
 {
     public int Id { get; set; }
-    public string CodigoNodo { get; set; } = string.Empty; // GW-01, V-01..V-12
+    public int FincaId { get; set; } = 1;
+
+    [JsonIgnore]
+    public FincaVinedo? Finca { get; set; }
+
+    public int? ParcelaId { get; set; }
+
+    public string CodigoNodo { get; set; } = string.Empty; // GW-01, V-01..V-12, CAB-01..08, MNT-01..06
     public double Latitud { get; set; }
     public double Longitud { get; set; }
     public double PosicionX3D { get; set; }

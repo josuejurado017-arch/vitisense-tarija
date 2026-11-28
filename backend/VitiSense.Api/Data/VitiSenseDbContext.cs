@@ -10,6 +10,7 @@ public class VitiSenseDbContext : DbContext
     }
 
     public DbSet<UsuarioSistema> Usuarios => Set<UsuarioSistema>();
+    public DbSet<FincaVinedo> Fincas => Set<FincaVinedo>();
     public DbSet<GatewayDispositivo> Gateways => Set<GatewayDispositivo>();
     public DbSet<NodoCampo> Nodos => Set<NodoCampo>();
     public DbSet<LecturaTelemetria> Lecturas => Set<LecturaTelemetria>();
@@ -43,11 +44,24 @@ public class VitiSenseDbContext : DbContext
             entity.HasIndex(e => e.CodigoGateway).IsUnique();
         });
 
+        // Fincas / Vinedos Multi-Finca
+        modelBuilder.Entity<FincaVinedo>(entity =>
+        {
+            entity.ToTable("Fincas");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.Codigo).IsUnique();
+        });
+
         // Nodos
         modelBuilder.Entity<NodoCampo>(entity =>
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.CodigoNodo).IsUnique();
+
+            entity.HasOne(e => e.Finca)
+                  .WithMany(f => f.Nodos)
+                  .HasForeignKey(e => e.FincaId)
+                  .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasOne(e => e.NodoPadre)
                   .WithMany()
@@ -95,6 +109,11 @@ public class VitiSenseDbContext : DbContext
         modelBuilder.Entity<ParcelaVinedo>(entity =>
         {
             entity.HasKey(e => e.Id);
+
+            entity.HasOne(e => e.Finca)
+                  .WithMany(f => f.Parcelas)
+                  .HasForeignKey(e => e.FincaId)
+                  .OnDelete(DeleteBehavior.Cascade);
         });
 
         // Insumos
@@ -143,6 +162,11 @@ public class VitiSenseDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.CodigoLote).IsUnique();
+
+            entity.HasOne(e => e.Finca)
+                  .WithMany(f => f.Lotes)
+                  .HasForeignKey(e => e.FincaId)
+                  .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasOne(e => e.Parcela)
                   .WithMany(p => p.Lotes)

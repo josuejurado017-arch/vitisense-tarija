@@ -5,6 +5,11 @@ namespace VitiSense.Api.Models;
 public class LoteCosecha
 {
     public int Id { get; set; }
+    public int FincaId { get; set; } = 1;
+
+    [JsonIgnore]
+    public FincaVinedo? Finca { get; set; }
+
     public int ParcelaId { get; set; }
     
     public ParcelaVinedo? Parcela { get; set; }

@@ -8,6 +8,7 @@ public class TramaNodoDto
     public double TemperaturaAmbienteC { get; set; }
     public double HumedadAmbientePct { get; set; }
     public double GasHumoPpm { get; set; }
+    public double LluviaMm { get; set; }
     public double VoltajeBateria { get; set; }
     public int PorcentajeBateria { get; set; }
     public int RssiDbm { get; set; }

@@ -18,6 +18,7 @@ public class LecturaTelemetria
     public double TemperaturaAmbienteC { get; set; }
     public double HumedadAmbientePct { get; set; }
     public double GasHumoPpm { get; set; }        // Sensor MQ-2
+    public double LluviaMm { get; set; }          // Sensor de lluvia / pluviometro (mm/h, 0.0 en seco)
     public double VoltajeBateria { get; set; }    // 3.0V - 4.2V
     public byte FlagsEstado { get; set; }         // Bitmask telemetría
 }
