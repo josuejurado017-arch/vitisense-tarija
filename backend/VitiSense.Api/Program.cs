@@ -208,6 +208,30 @@ using (var scope = app.Services.CreateScope())
 // 7. Pipeline de la Aplicación
 app.UseCors("VitiSenseCorsPolicy");
 
+// Manejo estructurado de errores JSON en endpoints /api para nunca romper respuestas HTTP ni CORS
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        if (context.Request.Path.StartsWithSegments("/api") && !context.Response.HasStarted)
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "application/json; charset=utf-8";
+            var detalle = ex.InnerException?.Message ?? ex.Message;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                mensaje = $"Error interno del servidor: {detalle}"
+            });
+            return;
+        }
+        throw;
+    }
+});
+
 // Normalizar versión OpenAPI 3.0.4 a 3.0.1 para plena compatibilidad con Swagger UI regex
 app.Use(async (context, next) =>
 {

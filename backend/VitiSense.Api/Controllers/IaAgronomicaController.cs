@@ -23,16 +23,16 @@ public class IaAgronomicaController : ControllerBase
     }
 
     [HttpGet("analisis-actual")]
-    public async Task<IActionResult> ObtenerAnalisisActual([FromQuery] string lang = "es")
+    public async Task<IActionResult> ObtenerAnalisisActual([FromQuery] string lang = "es", [FromQuery] int? fincaId = null)
     {
-        var resultado = await _iaService.EjecutarAnalisisActualAsync(lang);
+        var resultado = await _iaService.EjecutarAnalisisActualAsync(lang, fincaId);
         return Ok(resultado);
     }
 
     [HttpGet("benchmark")]
-    public async Task<IActionResult> ObtenerBenchmark([FromQuery] string lang = "es")
+    public async Task<IActionResult> ObtenerBenchmark([FromQuery] string lang = "es", [FromQuery] int? fincaId = null)
     {
-        var benchmark = await _iaService.EjecutarBenchmarkComparativoAsync(lang);
+        var benchmark = await _iaService.EjecutarBenchmarkComparativoAsync(lang, fincaId);
         return Ok(benchmark);
     }
 

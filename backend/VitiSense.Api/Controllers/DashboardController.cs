@@ -21,17 +21,35 @@ public class DashboardController : ControllerBase
     }
 
     [HttpGet("kpis-gerenciales")]
-    public async Task<IActionResult> GetKpisGerenciales()
+    public async Task<IActionResult> GetKpisGerenciales([FromQuery] int? fincaId = null)
     {
-        var nodos = await _context.Nodos.Where(n => n.NivelCascada > 0).ToListAsync();
-        var parcelas = await _context.Parcelas.ToListAsync();
-        var insumos = await _context.Insumos.ToListAsync();
-        var lotes = await _context.Lotes.ToListAsync();
-        var alertas = await _context.Alertas.Where(a => !a.Atendida).ToListAsync();
-        var labores = await _context.Labores.ToListAsync();
+        var nodosQ = _context.Nodos.Where(n => n.NivelCascada > 0);
+        var parcelasQ = _context.Parcelas.AsQueryable();
+        var lotesQ = _context.Lotes.Include(l => l.Parcela).AsQueryable();
+        var alertasQ = _context.Alertas.Include(a => a.NodoOrigen).Where(a => !a.Atendida);
+        var laboresQ = _context.Labores.Include(l => l.Parcela).AsQueryable();
 
-        // Obtener la última lectura de cada nodo
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            nodosQ = nodosQ.Where(n => n.FincaId == fincaId.Value);
+            parcelasQ = parcelasQ.Where(p => p.FincaId == fincaId.Value);
+            lotesQ = lotesQ.Where(l => l.FincaId == fincaId.Value || (l.Parcela != null && l.Parcela.FincaId == fincaId.Value));
+            alertasQ = alertasQ.Where(a => a.NodoOrigen != null && a.NodoOrigen.FincaId == fincaId.Value);
+            laboresQ = laboresQ.Where(l => l.Parcela != null && l.Parcela.FincaId == fincaId.Value);
+        }
+
+        var nodos = await nodosQ.ToListAsync();
+        var parcelas = await parcelasQ.ToListAsync();
+        var insumos = await _context.Insumos.ToListAsync();
+        var lotes = await lotesQ.ToListAsync();
+        var alertas = await alertasQ.ToListAsync();
+        var labores = await laboresQ.ToListAsync();
+
+        var idsNodosFinca = nodos.Select(n => n.Id).ToHashSet();
+
+        // Obtener la última lectura de cada nodo de la finca
         var ultimasLecturas = await _context.Lecturas
+            .Where(l => idsNodosFinca.Contains(l.NodoId))
             .GroupBy(l => l.NodoId)
             .Select(g => g.OrderByDescending(l => l.FechaHoraUtc).FirstOrDefault()!)
             .ToListAsync();
@@ -57,20 +75,24 @@ public class DashboardController : ControllerBase
             TotalParcelas = parcelas.Count,
             InsumosBajoStockMinimo = insumos.Count(i => i.StockActual <= i.StockMinimo),
             GradosBrixPromedio = lotes.Count > 0 ? Math.Round(lotes.Average(l => l.GradosBrixActuales), 2) : 0,
-            CostoTotalLaboresBob = labores.Sum(l => l.CostoTotalBob)
+            CostoTotalLaboresBob = User.IsInRole(RolesUsuario.OperarioCampo) ? 0m : labores.Sum(l => l.CostoTotalBob)
         };
 
-        // Humedad por cuartel basada en lecturas reales de los nodos asignados a cada sector espacial
+        // Humedad por cuartel basada en lecturas reales de los nodos asignados a cada parcela
         var lecturaPorNodo = ultimasLecturas.ToDictionary(l => l.NodoId);
         var humProm = ultimasLecturas.Count > 0 ? ultimasLecturas.Average(l => l.HumedadSueloPct) : 40.0;
         foreach (var p in parcelas.OrderBy(x => x.Id))
         {
-            var np = p.Nombre.ToLowerInvariant();
-            var nodosCuartel = nodos.Where(n =>
-                ((np.Contains("norte") || np.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
-                ((np.Contains("central") || np.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
-                ((np.Contains("quebrada") || np.Contains("perimetral") || np.Contains("uriondo")) && n.PosicionZ3D >= 36)
-            ).ToList();
+            var nodosCuartel = nodos.Where(n => n.ParcelaId == p.Id).ToList();
+            if (nodosCuartel.Count == 0)
+            {
+                var np = p.Nombre.ToLowerInvariant();
+                nodosCuartel = nodos.Where(n =>
+                    ((np.Contains("norte") || np.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
+                    ((np.Contains("central") || np.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
+                    ((np.Contains("quebrada") || np.Contains("perimetral") || np.Contains("uriondo")) && n.PosicionZ3D >= 36)
+                ).ToList();
+            }
 
             var lecturasCuartel = nodosCuartel
                 .Where(n => lecturaPorNodo.ContainsKey(n.Id))
@@ -96,7 +118,7 @@ public class DashboardController : ControllerBase
     }
 
     [HttpGet("alertas-recientes")]
-    public async Task<IActionResult> GetAlertasRecientes([FromQuery] bool soloActivas = true)
+    public async Task<IActionResult> GetAlertasRecientes([FromQuery] bool soloActivas = true, [FromQuery] int? fincaId = null)
     {
         var query = _context.Alertas
             .Include(a => a.NodoOrigen)
@@ -106,6 +128,11 @@ public class DashboardController : ControllerBase
         if (soloActivas)
         {
             query = query.Where(a => !a.Atendida);
+        }
+
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            query = query.Where(a => a.NodoOrigen != null && a.NodoOrigen.FincaId == fincaId.Value);
         }
 
         var alertas = await query

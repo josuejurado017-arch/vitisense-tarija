@@ -21,14 +21,22 @@ public class LaboresController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] int? fincaId = null)
     {
         var ocultarCostos = User.IsInRole(RolesUsuario.OperarioCampo);
-        var labores = await _context.Labores
+        var query = _context.Labores
             .Include(l => l.Parcela)
             .Include(l => l.Operario)
             .Include(l => l.Insumo)
             .Include(l => l.Usuario)
+            .AsQueryable();
+
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            query = query.Where(l => l.Parcela != null && l.Parcela.FincaId == fincaId.Value);
+        }
+
+        var labores = await query
             .OrderByDescending(l => l.FechaUtc)
             .Select(l => new
             {
@@ -154,13 +162,19 @@ public class LaboresController : ControllerBase
         // Efecto físico en telemetría de campo:
         // Si se ejecuta Riego o Fertirriego, los sensores capacitivos de la parcela registran el incremento de humedad radicular.
         // Si se ejecuta Mantenimiento Nodos, se restablece la batería solar/18650 de los nodos del sector.
-        var nombreParcela = parcela.Nombre.ToLowerInvariant();
-        var todosNodos = await _context.Nodos.Where(n => n.NivelCascada > 0).ToListAsync();
-        var nodosParcela = todosNodos.Where(n =>
-            ((nombreParcela.Contains("norte") || nombreParcela.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
-            ((nombreParcela.Contains("central") || nombreParcela.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
-            ((nombreParcela.Contains("quebrada") || nombreParcela.Contains("perimetral") || nombreParcela.Contains("uriondo")) && n.PosicionZ3D >= 36)
-        ).ToList();
+        var todosNodos = await _context.Nodos
+            .Where(n => n.NivelCascada > 0 && n.FincaId == parcela.FincaId)
+            .ToListAsync();
+        var nodosParcela = todosNodos.Where(n => n.ParcelaId == parcela.Id).ToList();
+        if (nodosParcela.Count == 0)
+        {
+            var nombreParcela = parcela.Nombre.ToLowerInvariant();
+            nodosParcela = todosNodos.Where(n =>
+                ((nombreParcela.Contains("norte") || nombreParcela.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
+                ((nombreParcela.Contains("central") || nombreParcela.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
+                ((nombreParcela.Contains("quebrada") || nombreParcela.Contains("perimetral") || nombreParcela.Contains("uriondo")) && n.PosicionZ3D >= 36)
+            ).ToList();
+        }
 
         if (labor.TipoLabor.Contains("Riego", StringComparison.OrdinalIgnoreCase) ||
             labor.TipoLabor.Contains("Fertirriego", StringComparison.OrdinalIgnoreCase))

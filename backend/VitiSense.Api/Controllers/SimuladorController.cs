@@ -27,9 +27,14 @@ public class SimuladorController : ControllerBase
     /// Slot 1 (Nivel 3/4) -> Slot 2 (Nivel 2) -> Slot 3 (Nivel 1) -> Slot 4 (Gateway GW-01).
     /// </summary>
     [HttpPost("ejecutar-ciclo")]
-    public async Task<IActionResult> EjecutarCiclo()
+    public async Task<IActionResult> EjecutarCiclo([FromQuery] int? fincaId = null)
     {
-        var nodos = await _context.Nodos.Where(n => n.NivelCascada > 0).ToListAsync();
+        var queryNodos = _context.Nodos.Where(n => n.NivelCascada > 0);
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            queryNodos = queryNodos.Where(n => n.FincaId == fincaId.Value);
+        }
+        var nodos = await queryNodos.ToListAsync();
         if (nodos.Count == 0)
         {
             return BadRequest(new { mensaje = "No hay nodos registrados en la red." });
@@ -76,6 +81,7 @@ public class SimuladorController : ControllerBase
                 TemperaturaAmbienteC = Math.Round(22.5 + (_rnd.NextDouble() * 4.5), 2),
                 HumedadAmbientePct = Math.Round(38.0 + (_rnd.NextDouble() * 12.0), 2),
                 GasHumoPpm = nodo.TieneSensorHumoMq2 ? Math.Round(12.0 + (_rnd.NextDouble() * 14.0), 2) : 0.0,
+                LluviaMm = 0.0,
                 VoltajeBateria = Math.Round(3.50 + ((nodo.PorcentajeBateria / 100.0) * 0.68), 2),
                 PorcentajeBateria = nodo.PorcentajeBateria,
                 RssiDbm = nodo.RssiDbm,
@@ -105,6 +111,7 @@ public class SimuladorController : ControllerBase
                 TemperaturaAmbienteC = t.TemperaturaAmbienteC,
                 HumedadAmbientePct = t.HumedadAmbientePct,
                 GasHumoPpm = t.GasHumoPpm,
+                LluviaMm = t.LluviaMm,
                 VoltajeBateria = t.VoltajeBateria,
                 FlagsEstado = t.FlagsEstado
             };

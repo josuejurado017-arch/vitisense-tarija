@@ -19,14 +19,23 @@ public class LotesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] int? fincaId = null)
     {
-        var lotes = await _context.Lotes
+        var query = _context.Lotes
             .Include(l => l.Parcela)
+            .AsQueryable();
+
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            query = query.Where(l => l.FincaId == fincaId.Value || (l.Parcela != null && l.Parcela.FincaId == fincaId.Value));
+        }
+
+        var lotes = await query
             .OrderBy(l => l.CodigoLote)
             .Select(l => new
             {
                 l.Id,
+                l.FincaId,
                 l.ParcelaId,
                 ParcelaNombre = l.Parcela != null ? l.Parcela.Nombre : "",
                 VariedadUva = l.Parcela != null ? l.Parcela.VariedadUva : "",
@@ -70,12 +79,13 @@ public class LotesController : ControllerBase
             return Conflict(new { mensaje = $"Ya existe un lote registrado con el código {codigo}." });
         }
 
-        var parcelaExiste = await _context.Parcelas.AnyAsync(p => p.Id == lote.ParcelaId);
-        if (!parcelaExiste)
+        var parcela = await _context.Parcelas.FindAsync(lote.ParcelaId);
+        if (parcela == null)
         {
             return NotFound(new { mensaje = $"Parcela con ID {lote.ParcelaId} no encontrada." });
         }
 
+        lote.FincaId = parcela.FincaId;
         lote.CodigoLote = codigo;
         lote.GradosBrixActuales = Math.Round(Math.Clamp(lote.GradosBrixActuales, 0.0, 40.0), 1);
         lote.RendimientoEstimadoKg = Math.Max(0.0, lote.RendimientoEstimadoKg);

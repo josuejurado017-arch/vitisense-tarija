@@ -13,13 +13,21 @@ public class IaAgronomicaService
         _context = context;
     }
 
-    private static bool PerteneceAParcela(NodoCampo n, string nombreParcela)
+    private static bool PerteneceAParcela(NodoCampo n, ParcelaVinedo parcela)
     {
-        var np = nombreParcela.ToLowerInvariant();
+        if (n.ParcelaId.HasValue)
+        {
+            return n.ParcelaId.Value == parcela.Id;
+        }
+        if (n.FincaId != parcela.FincaId)
+        {
+            return false;
+        }
+        var np = parcela.Nombre.ToLowerInvariant();
         if (np.Contains("norte") || np.Contains("tolomosa")) return n.PosicionZ3D <= -22;
         if (np.Contains("central") || np.Contains("lazaretto")) return n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32;
         if (np.Contains("quebrada") || np.Contains("perimetral") || np.Contains("uriondo")) return n.PosicionZ3D >= 36;
-        return false;
+        return true;
     }
 
     private static double ObtenerKcVariedad(string variedad, string? fenologia)
@@ -76,14 +84,29 @@ public class IaAgronomicaService
         return (false, en ? $"Integrity verified (Z = {z:F2})" : $"Integridad verificada (Z = {z:F2})");
     }
 
-    public async Task<object> EjecutarAnalisisActualAsync(string lang = "es")
+    public async Task<object> EjecutarAnalisisActualAsync(string lang = "es", int? fincaId = null)
     {
         bool en = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
 
-        var parcelas = await _context.Parcelas.OrderBy(p => p.Id).ToListAsync();
-        var nodos = await _context.Nodos.Where(n => n.NivelCascada > 0).ToListAsync();
-        var lotes = await _context.Lotes.ToListAsync();
+        var parcelasQ = _context.Parcelas.AsQueryable();
+        var nodosQ = _context.Nodos.Where(n => n.NivelCascada > 0);
+        var lotesQ = _context.Lotes.AsQueryable();
+
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            parcelasQ = parcelasQ.Where(p => p.FincaId == fincaId.Value);
+            nodosQ = nodosQ.Where(n => n.FincaId == fincaId.Value);
+            lotesQ = lotesQ.Where(l => l.FincaId == fincaId.Value);
+        }
+
+        var parcelas = await parcelasQ.OrderBy(p => p.Id).ToListAsync();
+        var nodos = await nodosQ.ToListAsync();
+        var lotes = await lotesQ.ToListAsync();
+        var idsNodosFinca = nodos.Select(n => n.Id).ToHashSet();
+        var idsParcelasFinca = parcelas.Select(p => p.Id).ToHashSet();
+
         var lecturasRecientes = await _context.Lecturas
+            .Where(l => idsNodosFinca.Contains(l.NodoId))
             .OrderByDescending(l => l.FechaHoraUtc)
             .Take(800)
             .ToListAsync();
@@ -91,19 +114,20 @@ public class IaAgronomicaService
         var recomendacionesActivas = await _context.RecomendacionesIa
             .Include(r => r.Parcela)
             .Include(r => r.UsuarioAprobador)
+            .Where(r => idsParcelasFinca.Contains(r.ParcelaId))
             .OrderByDescending(r => r.FechaGeneracionUtc)
             .Take(30)
             .ToListAsync();
 
         var ordenesIaPendientes = await _context.OrdenesTrabajo
-            .Where(o => o.Estado != "Completada" && o.Origen == "IA_Aprobada")
+            .Where(o => o.Estado != "Completada" && o.Origen == "IA_Aprobada" && idsParcelasFinca.Contains(o.ParcelaId))
             .ToListAsync();
 
         var prediccionesParcelas = new List<object>();
 
         foreach (var parcela in parcelas)
         {
-            var nodosP = nodos.Where(n => PerteneceAParcela(n, parcela.Nombre)).ToList();
+            var nodosP = nodos.Where(n => PerteneceAParcela(n, parcela)).ToList();
             var ids = nodosP.Select(n => n.Id).ToHashSet();
 
             var lecturasP = lecturasRecientes
@@ -128,6 +152,16 @@ public class IaAgronomicaService
             double tempAmb = ultimas.Count > 0 ? Math.Round(ultimas.Average(l => l.TemperaturaAmbienteC), 1) : 24.0;
             double humAmb = ultimas.Count > 0 ? Math.Round(ultimas.Average(l => l.HumedadAmbientePct), 1) : 42.0;
 
+            var limiteLluviaReciente = DateTime.UtcNow.AddHours(-3);
+            double lluviaActualMm = ultimas.Count > 0 ? ultimas.Max(l => l.LluviaMm) : 0.0;
+            double lluviaRecienteMm = lecturasP
+                .Where(l => l.FechaHoraUtc >= limiteLluviaReciente)
+                .Select(l => l.LluviaMm)
+                .DefaultIfEmpty(0.0)
+                .Max();
+            double lluviaEfectivaMm = Math.Round(Math.Max(lluviaActualMm, lluviaRecienteMm), 2);
+            bool lluviaActiva = lluviaEfectivaMm > 2.0;
+
             var lotePrincipal = lotes.FirstOrDefault(l => l.ParcelaId == parcela.Id);
             string fenologia = lotePrincipal?.EstadoFenologico ?? "Maduración";
             double brix = lotePrincipal?.GradosBrixActuales ?? 21.0;
@@ -140,12 +174,17 @@ public class IaAgronomicaService
             double pendienteOls = CalcularPendienteOlsPorHora(serieHum.TakeLast(18).ToList());
             double tasaPerdidaDiaPct = Math.Clamp((Math.Abs(Math.Min(0, pendienteOls)) * 24.0 * 0.35) + (etcMmDia * 0.55 * 0.65), 1.2, 4.2);
 
-            double hum24h = Math.Round(Math.Clamp(humActual - tasaPerdidaDiaPct, 18.0, 65.0), 1);
-            double hum48h = Math.Round(Math.Clamp(humActual - (tasaPerdidaDiaPct * 1.85), 16.0, 65.0), 1);
+            // Ajuste hidrico por sensor de lluvia: precipitacion activa/reciente (> 2.0 mm/h) aporta infiltracion y reduce deficit 24h/48h
+            double aporteLluvia24h = lluviaActiva ? Math.Min(12.0, lluviaEfectivaMm * 0.85) : 0.0;
+            double aporteLluvia48h = lluviaActiva ? Math.Min(16.0, lluviaEfectivaMm * 1.15) : 0.0;
+
+            double hum24h = Math.Round(Math.Clamp(humActual - tasaPerdidaDiaPct + aporteLluvia24h, 18.0, 65.0), 1);
+            double hum48h = Math.Round(Math.Clamp(humActual - (tasaPerdidaDiaPct * 1.85) + aporteLluvia48h, 16.0, 65.0), 1);
 
             double scoreMildiu = (tempAmb >= 17 && tempAmb <= 27 ? 32 : 12)
                                + Math.Max(0, (humAmb - 36) * 1.4)
-                               + (humActual > 44 ? 18 : 6);
+                               + (humActual > 44 ? 18 : 6)
+                               + (lluviaActiva ? 14 : 0);
             double scoreLobesia = (Math.Max(0, tempAmb - 10) * 2.1)
                                 + (fenologia is "Maduración" or "ListoCosecha" ? 26 : 10)
                                 + (tempSuelo > 23 ? 16 : 4);
@@ -164,8 +203,16 @@ public class IaAgronomicaService
             double deficit48h = Math.Max(0, umbralEfectivo - hum48h);
             double dosisM3 = 0;
             double horasGoteo = 0;
+            bool riegoPospuestoPorLluvia = false;
 
-            if (deficit48h > 0.5)
+            if (lluviaActiva)
+            {
+                // Posponer riego por goteo cuando el sensor confirma lluvia activa/reciente (> 2.0 mm/h)
+                riegoPospuestoPorLluvia = true;
+                dosisM3 = 0;
+                horasGoteo = 0;
+            }
+            else if (deficit48h > 0.5)
             {
                 // Bulbo humedo de goteo en espaldera (25% de area), profundidad 0.40 m, turno de reposicion acotado a 9% por evento (evita encharcamiento)
                 double laminaTurnoPct = Math.Min(deficit48h + 1.5, 9.0);
@@ -184,14 +231,18 @@ public class IaAgronomicaService
             double confianza = Math.Round(Math.Clamp(82.0 + Math.Min(13.0, serieHum.Count * 0.25) - (anomalia ? 12.0 : 0.0), 68.0, 96.4), 1);
 
             string explicacionEs = $"VPD={vpd:F2} kPa, ETc={etcMmDia:F2} mm/dia (Kc={kc:F2} para {parcela.VariedadUva} en {fenologia}, {brix:F1} Brix). "
-                + (dosisM3 > 0
-                    ? $"Proyeccion 24h={hum24h}% / 48h={hum48h}% (umbral efectivo {umbralEfectivo:F1}%). Se recomienda turno de {dosisM3} m3 ({horasGoteo} h goteo)."
-                    : $"Humedad proyectada a 48h ({hum48h}%) se mantiene segura sobre el umbral ({umbralEfectivo:F1}%). No requiere riego preventivo.");
+                + (riegoPospuestoPorLluvia
+                    ? $"Lluvia activa/reciente detectada ({lluviaEfectivaMm:F1} mm/h): deficit hidrico 24h/48h ajustado a la baja (proyeccion {hum24h}% / {hum48h}%). Se recomienda posponer el riego por goteo para optimizar agua."
+                    : dosisM3 > 0
+                        ? $"Proyeccion 24h={hum24h}% / 48h={hum48h}% (umbral efectivo {umbralEfectivo:F1}%). Se recomienda turno de {dosisM3} m3 ({horasGoteo} h goteo)."
+                        : $"Humedad proyectada a 48h ({hum48h}%) se mantiene segura sobre el umbral ({umbralEfectivo:F1}%). No requiere riego preventivo.");
 
             string explicacionEn = $"VPD={vpd:F2} kPa, ETc={etcMmDia:F2} mm/day (Kc={kc:F2} for {parcela.VariedadUva} in {fenologia}, {brix:F1} Brix). "
-                + (dosisM3 > 0
-                    ? $"Forecast 24h={hum24h}% / 48h={hum48h}% (effective threshold {umbralEfectivo:F1}%). Recommended drip shift: {dosisM3} m3 ({horasGoteo} h)."
-                    : $"Projected 48h moisture ({hum48h}%) remains safely above threshold ({umbralEfectivo:F1}%). No preventive irrigation needed.");
+                + (riegoPospuestoPorLluvia
+                    ? $"Active/recent rainfall detected ({lluviaEfectivaMm:F1} mm/h): 24h/48h water deficit adjusted downward (forecast {hum24h}% / {hum48h}%). Recommend postponing drip irrigation to optimize water usage."
+                    : dosisM3 > 0
+                        ? $"Forecast 24h={hum24h}% / 48h={hum48h}% (effective threshold {umbralEfectivo:F1}%). Recommended drip shift: {dosisM3} m3 ({horasGoteo} h)."
+                        : $"Projected 48h moisture ({hum48h}%) remains safely above threshold ({umbralEfectivo:F1}%). No preventive irrigation needed.");
 
             // Anti-duplicacion: si ya se aprobo una recomendacion recientemente con orden activa en campo, no duplicar
             var recPendiente = recomendacionesActivas
@@ -257,6 +308,8 @@ public class IaAgronomicaService
                 temperaturaSueloC = tempSuelo,
                 vpdKpa = Math.Round(vpd, 2),
                 evapotranspiracionMmDia = etcMmDia,
+                lluviaMm = lluviaEfectivaMm,
+                riegoPospuestoPorLluvia,
                 indiceRiesgoFungicoPct = riesgoFungico,
                 plagaObjetivo,
                 nivelRiesgo,
@@ -274,7 +327,7 @@ public class IaAgronomicaService
         var historialDecisiones = await _context.RecomendacionesIa
             .Include(r => r.Parcela)
             .Include(r => r.UsuarioAprobador)
-            .Where(r => r.EstadoAprobacion != "Pendiente")
+            .Where(r => r.EstadoAprobacion != "Pendiente" && idsParcelasFinca.Contains(r.ParcelaId))
             .OrderByDescending(r => r.FechaDecisionUtc)
             .Take(10)
             .Select(r => new
@@ -296,8 +349,8 @@ public class IaAgronomicaService
         {
             timestampUtc = DateTime.UtcNow,
             modelo = en
-                ? "VitiSense-Predict-v2.1 (OLS Regression + VPD/ETc + Phenological RDI + Z-Score)"
-                : "VitiSense-Predict-v2.1 (Regresion OLS + VPD/ETc + RDI Fenologico + Z-Score)",
+                ? "VitiSense-Predict-v2.2 (OLS Regression + VPD/ETc + Rain Sensor + Phenological RDI + Z-Score)"
+                : "VitiSense-Predict-v2.2 (Regresion OLS + VPD/ETc + Pluviometria + RDI Fenologico + Z-Score)",
             ejecucionEdgeLocal = true,
             costoTokensApiUsd = 0.0,
             predicciones = prediccionesParcelas,
@@ -305,14 +358,26 @@ public class IaAgronomicaService
         };
     }
 
-    public async Task<object> EjecutarBenchmarkComparativoAsync(string lang = "es")
+    public async Task<object> EjecutarBenchmarkComparativoAsync(string lang = "es", int? fincaId = null)
     {
         bool en = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
 
-        var parcelas = await _context.Parcelas.OrderBy(p => p.Id).ToListAsync();
-        var nodos = await _context.Nodos.Where(n => n.NivelCascada > 0).ToListAsync();
-        var lotes = await _context.Lotes.ToListAsync();
+        var parcelasQ = _context.Parcelas.AsQueryable();
+        var nodosQ = _context.Nodos.Where(n => n.NivelCascada > 0);
+        var lotesQ = _context.Lotes.AsQueryable();
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            parcelasQ = parcelasQ.Where(p => p.FincaId == fincaId.Value);
+            nodosQ = nodosQ.Where(n => n.FincaId == fincaId.Value);
+            lotesQ = lotesQ.Where(l => l.FincaId == fincaId.Value);
+        }
+
+        var parcelas = await parcelasQ.OrderBy(p => p.Id).ToListAsync();
+        var nodos = await nodosQ.ToListAsync();
+        var lotes = await lotesQ.ToListAsync();
+        var idsNodosFinca = nodos.Select(n => n.Id).ToHashSet();
         var todasLecturas = await _context.Lecturas
+            .Where(l => idsNodosFinca.Contains(l.NodoId))
             .OrderBy(l => l.FechaHoraUtc)
             .ToListAsync();
 
@@ -324,7 +389,7 @@ public class IaAgronomicaService
 
         foreach (var parcela in parcelas)
         {
-            var ids = nodos.Where(n => PerteneceAParcela(n, parcela.Nombre)).Select(n => n.Id).ToHashSet();
+            var ids = nodos.Where(n => PerteneceAParcela(n, parcela)).Select(n => n.Id).ToHashSet();
             var fenologia = lotes.FirstOrDefault(l => l.ParcelaId == parcela.Id)?.EstadoFenologico ?? "Maduración";
             double kc = ObtenerKcVariedad(parcela.VariedadUva, fenologia);
             double umbralRdi = fenologia == "ListoCosecha" ? parcela.UmbralHumedadMinPct - 3.5 : parcela.UmbralHumedadMinPct;
@@ -339,7 +404,8 @@ public class IaAgronomicaService
                     Hum = g.Average(x => x.HumedadSueloPct),
                     TempSuelo = g.Average(x => x.TemperaturaSueloC),
                     TempAmb = g.Average(x => x.TemperaturaAmbienteC),
-                    HumAmb = g.Average(x => x.HumedadAmbientePct)
+                    HumAmb = g.Average(x => x.HumedadAmbientePct),
+                    LluviaMm = g.Max(x => x.LluviaMm)
                 })
                 .ToList();
 
@@ -352,10 +418,11 @@ public class IaAgronomicaService
                 bool riegoTradicional = v.Hum < parcela.UmbralHumedadMinPct;
                 double vpd = CalcularVpd(v.TempAmb, v.HumAmb);
                 double pendienteHora = (v.Hum - vPrev.Hum) / Math.Max(0.5, (v.Fecha - vPrev.Fecha).TotalHours);
-                double proyeccion24h = v.Hum + Math.Clamp(pendienteHora * 12.0, -5.0, 2.0) - (vpd * kc * 1.1);
-                bool riegoIa = proyeccion24h < umbralRdi;
+                double aporteLluvia = v.LluviaMm > 2.0 ? Math.Min(12.0, v.LluviaMm * 0.85) : 0.0;
+                double proyeccion24h = v.Hum + Math.Clamp(pendienteHora * 12.0, -5.0, 2.0) - (vpd * kc * 1.1) + aporteLluvia;
+                bool riegoIa = v.LluviaMm <= 2.0 && proyeccion24h < umbralRdi;
 
-                bool necesidadReal = v.Hum < umbralRdi || (proyeccion24h < umbralRdi - 1.5 && v.TempSuelo > 22.5);
+                bool necesidadReal = v.LluviaMm <= 2.0 && (v.Hum < umbralRdi || (proyeccion24h < umbralRdi - 1.5 && v.TempSuelo > 22.5));
 
                 if (riegoTradicional && !necesidadReal) fpTradicional++;
                 if (riegoIa && !necesidadReal) fpIa++;

@@ -19,10 +19,15 @@ public class ParcelasController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] int? fincaId = null)
     {
-        var parcelas = await _context.Parcelas
-            .AsNoTracking()
+        var query = _context.Parcelas.AsNoTracking().AsQueryable();
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            query = query.Where(p => p.FincaId == fincaId.Value);
+        }
+
+        var parcelas = await query
             .OrderBy(p => p.Id)
             .ToListAsync();
 

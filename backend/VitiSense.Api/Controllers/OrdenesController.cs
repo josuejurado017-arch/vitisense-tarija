@@ -20,13 +20,21 @@ public class OrdenesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<IActionResult> GetAll([FromQuery] int? fincaId = null)
     {
-        var ordenes = await _context.OrdenesTrabajo
+        var query = _context.OrdenesTrabajo
             .Include(o => o.Parcela)
             .Include(o => o.OperarioAsignado)
             .Include(o => o.InsumoSugerido)
             .Include(o => o.UsuarioCompletado)
+            .AsQueryable();
+
+        if (fincaId.HasValue && fincaId.Value > 0)
+        {
+            query = query.Where(o => o.Parcela != null && o.Parcela.FincaId == fincaId.Value);
+        }
+
+        var ordenes = await query
             .OrderBy(o => o.Estado == "Completada" ? 1 : 0)
             .ThenByDescending(o => o.Prioridad == "Urgente" ? 3 : o.Prioridad == "Alta" ? 2 : 1)
             .ThenByDescending(o => o.FechaCreacionUtc)
@@ -168,13 +176,19 @@ public class OrdenesController : ControllerBase
         // Efecto fisico sobre telemetria de la parcela afectada
         if (orden.Parcela != null)
         {
-            var np = orden.Parcela.Nombre.ToLowerInvariant();
-            var nodos = await _context.Nodos.Where(n => n.NivelCascada > 0).ToListAsync();
-            var nodosParcela = nodos.Where(n =>
-                ((np.Contains("norte") || np.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
-                ((np.Contains("central") || np.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
-                ((np.Contains("quebrada") || np.Contains("perimetral") || np.Contains("uriondo")) && n.PosicionZ3D >= 36)
-            ).ToList();
+            var nodos = await _context.Nodos
+                .Where(n => n.NivelCascada > 0 && n.FincaId == orden.Parcela.FincaId)
+                .ToListAsync();
+            var nodosParcela = nodos.Where(n => n.ParcelaId == orden.Parcela.Id).ToList();
+            if (nodosParcela.Count == 0)
+            {
+                var np = orden.Parcela.Nombre.ToLowerInvariant();
+                nodosParcela = nodos.Where(n =>
+                    ((np.Contains("norte") || np.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
+                    ((np.Contains("central") || np.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
+                    ((np.Contains("quebrada") || np.Contains("perimetral") || np.Contains("uriondo")) && n.PosicionZ3D >= 36)
+                ).ToList();
+            }
 
             var idsNodos = nodosParcela.Select(n => n.Id).ToList();
 
