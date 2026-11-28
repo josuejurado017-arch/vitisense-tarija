@@ -28,4 +28,10 @@ public class LaborCampo
     // Auditoría de Usuario del Sistema que registró la labor
     public int? UsuarioId { get; set; }
     public UsuarioSistema? Usuario { get; set; }
+
+    // Control interno con sensores reales (solo riegos en cuarteles con nodos del enlace en vivo)
+    public string? VerificacionSensor { get; set; } // Pendiente | Verificado | NoVerificado
+    public double? HumedadAntesPct { get; set; }
+    public double? HumedadDespuesPct { get; set; }
+    public DateTime? FechaVerificacionUtc { get; set; }
 }

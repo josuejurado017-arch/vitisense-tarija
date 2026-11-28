@@ -171,6 +171,14 @@ public class TelemetriaController : ControllerBase
 
         await _context.SaveChangesAsync();
 
+        // Control interno: cada lectura real puede confirmar un riego pendiente de su cuartel
+        int riegosResueltos = 0;
+        if (nodo.ParcelaId.HasValue)
+        {
+            riegosResueltos = await VerificacionRiegoService.EvaluarPendientesAsync(_context, nodo.ParcelaId.Value);
+            if (riegosResueltos > 0) await _context.SaveChangesAsync();
+        }
+
         if (!string.IsNullOrWhiteSpace(dto.Finca) && nodo.Finca != null &&
             !nodo.Finca.Nombre.Contains(dto.Finca.Trim(), StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(nodo.Finca.Codigo, dto.Finca.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -191,6 +199,7 @@ public class TelemetriaController : ControllerBase
             riesgoMildiuPct = riesgoMildiu,
             nivelRiesgoMildiu = en ? nivel switch { "Alto" => "High", "Moderado" => "Moderate", _ => "Low" } : nivel,
             alertasDisparadas = alertas.Select(a => a.TipoAlerta),
+            riegosVerificados = riegosResueltos,
             aviso
         });
     }

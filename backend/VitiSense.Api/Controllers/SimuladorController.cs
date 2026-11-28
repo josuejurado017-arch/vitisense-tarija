@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
 using VitiSense.Api.Models;
+using VitiSense.Api.Services;
 
 namespace VitiSense.Api.Controllers;
 
@@ -35,9 +36,14 @@ public class SimuladorController : ControllerBase
             queryNodos = queryNodos.Where(n => n.FincaId == fincaId.Value);
         }
         var nodos = await queryNodos.ToListAsync();
+        // Los nodos con hardware real nunca reciben lecturas simuladas
+        var idsReales = await VerificacionRiegoService.NodosRealesAsync(_context, nodos.Select(n => n.Id));
+        nodos = nodos.Where(n => !idsReales.Contains(n.Id)).ToList();
         if (nodos.Count == 0)
         {
-            return BadRequest(new { mensaje = "No hay nodos registrados en la red." });
+            return BadRequest(new { mensaje = idsReales.Count > 0
+                ? "Todos los nodos operativos de esta finca envian datos reales del hardware: la simulacion no aplica."
+                : "No hay nodos registrados en la red." });
         }
 
         var ahora = DateTime.UtcNow;
@@ -149,6 +155,11 @@ public class SimuladorController : ControllerBase
         {
             nodo = await _context.Nodos.FirstOrDefaultAsync(n => n.TieneSensorHumoMq2)
                    ?? await _context.Nodos.FirstAsync();
+        }
+
+        if ((await VerificacionRiegoService.NodosRealesAsync(_context, new[] { nodo.Id })).Count > 0)
+        {
+            return Conflict(new { mensaje = $"{nodo.CodigoNodo} envia datos reales del hardware y no tiene sensor MQ-2: no se simula un incendio sobre el." });
         }
 
         nodo.Estado = "AlertaIncendio";

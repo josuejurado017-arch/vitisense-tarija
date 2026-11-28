@@ -94,6 +94,44 @@ public class IaAgronomicaService
         return (false, en ? $"Integrity verified (Z = {z:F2})" : $"Integridad verificada (Z = {z:F2})");
     }
 
+    /// <summary>
+    /// Lecturas agregadas por nodo en ventanas de 20 min (promedios), calculadas en PostgreSQL.
+    /// La ventana se ancla a la lectura mas reciente de esos nodos, para que fincas sin datos nuevos
+    /// sigan teniendo historia. Los sensores ausentes (NULL) se promedian solo donde existen.
+    /// </summary>
+    private async Task<List<LecturaTelemetria>> CargarVentanasAsync(HashSet<int> idsNodos, TimeSpan historia)
+    {
+        if (idsNodos.Count == 0) return new List<LecturaTelemetria>();
+        var ids = idsNodos.ToArray();
+        var masReciente = await _context.Lecturas.AsNoTracking()
+            .Where(l => ids.Contains(l.NodoId))
+            .MaxAsync(l => (DateTime?)l.FechaHoraUtc);
+        if (masReciente == null) return new List<LecturaTelemetria>();
+        var desde = DateTime.SpecifyKind(masReciente.Value, DateTimeKind.Utc) - historia;
+
+        var ventanas = await _context.Lecturas.FromSqlRaw("""
+            SELECT MIN("Id") AS "Id", "NodoId",
+                   to_timestamp(floor(extract(epoch FROM "FechaHoraUtc") / 1200) * 1200) AS "FechaHoraUtc",
+                   AVG("TemperaturaSueloC") AS "TemperaturaSueloC",
+                   AVG("HumedadSueloPct") AS "HumedadSueloPct",
+                   AVG("TemperaturaAmbienteC") AS "TemperaturaAmbienteC",
+                   AVG("HumedadAmbientePct") AS "HumedadAmbientePct",
+                   AVG("GasHumoPpm") AS "GasHumoPpm",
+                   MAX("LluviaMm") AS "LluviaMm",
+                   AVG("VoltajeBateria") AS "VoltajeBateria",
+                   MAX("FlagsEstado") AS "FlagsEstado",
+                   AVG("HumedadSueloCrudaPct") AS "HumedadSueloCrudaPct",
+                   CAST(AVG("SueloRawAdc") AS integer) AS "SueloRawAdc"
+            FROM "Lecturas"
+            WHERE "NodoId" = ANY({0}) AND "FechaHoraUtc" >= {1}
+            GROUP BY "NodoId", 3
+            """, ids, desde)
+            .AsNoTracking()
+            .ToListAsync();
+
+        return ventanas.OrderBy(l => l.FechaHoraUtc).ToList();
+    }
+
     public async Task<object> EjecutarAnalisisActualAsync(string lang = "es", int? fincaId = null)
     {
         bool en = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
@@ -116,11 +154,9 @@ public class IaAgronomicaService
         var idsNodosFinca = nodos.Select(n => n.Id).ToHashSet();
         var idsParcelasFinca = parcelas.Select(p => p.Id).ToHashSet();
 
-        var lecturasRecientes = await _context.Lecturas
-            .Where(l => idsNodosFinca.Contains(l.NodoId))
-            .OrderByDescending(l => l.FechaHoraUtc)
-            .Take(800)
-            .ToListAsync();
+        // Historia por tiempo (no por cantidad): ultimas 8 h agregadas en ventanas de 20 min en la base.
+        // Con hardware enviando ~1 lectura/s, tomar N lecturas dejaria al modelo con minutos de historia.
+        var lecturasRecientes = await CargarVentanasAsync(idsNodosFinca, TimeSpan.FromHours(8));
 
         var recomendacionesActivas = await _context.RecomendacionesIa
             .Include(r => r.Parcela)
@@ -390,10 +426,7 @@ public class IaAgronomicaService
         var nodos = await nodosQ.ToListAsync();
         var lotes = await lotesQ.ToListAsync();
         var idsNodosFinca = nodos.Select(n => n.Id).ToHashSet();
-        var todasLecturas = await _context.Lecturas
-            .Where(l => idsNodosFinca.Contains(l.NodoId))
-            .OrderBy(l => l.FechaHoraUtc)
-            .ToListAsync();
+        var todasLecturas = await CargarVentanasAsync(idsNodosFinca, TimeSpan.FromDays(14));
 
         int totalCasos = 0;
         int fpTradicional = 0, fpIa = 0;

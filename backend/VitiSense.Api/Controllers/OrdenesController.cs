@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using VitiSense.Api.Data;
 using VitiSense.Api.Models;
+using VitiSense.Api.Services;
 
 namespace VitiSense.Api.Controllers;
 
@@ -197,6 +198,11 @@ public class OrdenesController : ControllerBase
                     ((np.Contains("quebrada") || np.Contains("perimetral") || np.Contains("uriondo")) && n.PosicionZ3D >= 36)
                 ).ToList();
             }
+
+            // Nodos con hardware real: sin lecturas ni bateria simuladas; el riego se verifica con el sensor
+            var idsReales = await VerificacionRiegoService.NodosRealesAsync(_context, nodosParcela.Select(n => n.Id));
+            await VerificacionRiegoService.IniciarAsync(_context, labor, idsReales);
+            nodosParcela = nodosParcela.Where(n => !idsReales.Contains(n.Id)).ToList();
 
             var idsNodos = nodosParcela.Select(n => n.Id).ToList();
 

@@ -5,6 +5,7 @@ using System.Security.Claims;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
 using VitiSense.Api.Models;
+using VitiSense.Api.Services;
 
 namespace VitiSense.Api.Controllers;
 
@@ -36,6 +37,9 @@ public class LaboresController : ControllerBase
             query = query.Where(l => l.Parcela != null && l.Parcela.FincaId == fincaId.Value);
         }
 
+        if (await VerificacionRiegoService.EvaluarPendientesAsync(_context) > 0)
+            await _context.SaveChangesAsync();
+
         var labores = await query
             .OrderByDescending(l => l.FechaUtc)
             .Select(l => new
@@ -56,7 +60,11 @@ public class LaboresController : ControllerBase
                 CostoTotalBob = ocultarCostos ? 0m : l.CostoTotalBob,
                 l.Notas,
                 UsuarioRegistro = l.Usuario != null ? l.Usuario.NombreCompleto : null,
-                UsuarioRol = l.Usuario != null ? l.Usuario.Rol : null
+                UsuarioRol = l.Usuario != null ? l.Usuario.Rol : null,
+                l.VerificacionSensor,
+                l.HumedadAntesPct,
+                l.HumedadDespuesPct,
+                l.FechaVerificacionUtc
             })
             .ToListAsync();
 
@@ -183,6 +191,11 @@ public class LaboresController : ControllerBase
                 ((nombreParcela.Contains("quebrada") || nombreParcela.Contains("perimetral") || nombreParcela.Contains("uriondo")) && n.PosicionZ3D >= 36)
             ).ToList();
         }
+
+        // Nodos con hardware real: el sistema no inventa lecturas ni bateria; el riego se verifica con el sensor
+        var idsReales = await VerificacionRiegoService.NodosRealesAsync(_context, nodosParcela.Select(n => n.Id));
+        await VerificacionRiegoService.IniciarAsync(_context, labor, idsReales);
+        nodosParcela = nodosParcela.Where(n => !idsReales.Contains(n.Id)).ToList();
 
         if (labor.TipoLabor.Contains("Riego", StringComparison.OrdinalIgnoreCase) ||
             labor.TipoLabor.Contains("Fertirriego", StringComparison.OrdinalIgnoreCase))

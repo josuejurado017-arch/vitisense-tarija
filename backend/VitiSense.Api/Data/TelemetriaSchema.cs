@@ -15,6 +15,10 @@ public static class TelemetriaSchema
             ALTER TABLE "Lecturas" ALTER COLUMN "GasHumoPpm" DROP NOT NULL;
             ALTER TABLE "Lecturas" ALTER COLUMN "LluviaMm" DROP NOT NULL;
             ALTER TABLE "Lecturas" ALTER COLUMN "VoltajeBateria" DROP NOT NULL;
+            ALTER TABLE "Labores" ADD COLUMN IF NOT EXISTS "VerificacionSensor" text;
+            ALTER TABLE "Labores" ADD COLUMN IF NOT EXISTS "HumedadAntesPct" double precision;
+            ALTER TABLE "Labores" ADD COLUMN IF NOT EXISTS "HumedadDespuesPct" double precision;
+            ALTER TABLE "Labores" ADD COLUMN IF NOT EXISTS "FechaVerificacionUtc" timestamp with time zone;
             """);
     }
 }
