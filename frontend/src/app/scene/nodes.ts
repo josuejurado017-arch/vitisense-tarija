@@ -287,7 +287,7 @@ export class RedNodos3D {
     if (!nodoOperativo(nodo)) {
       return 0x64748b; // Gris: nodo en mantenimiento, sin telemetria valida
     }
-    if (nodo.estado === 'AlertaIncendio' || (nodo.ultimaLectura && nodo.ultimaLectura.gasHumoPpm >= 120)) {
+    if (nodo.estado === 'AlertaIncendio' || (nodo.ultimaLectura && (nodo.ultimaLectura.gasHumoPpm ?? 0) >= 120)) {
       return 0xdc2626; // Rojo alerta MQ-2
     }
     if (nodo.estado === 'PerdidaSincronia' || (nodo.ultimaLectura && nodo.ultimaLectura.humedadSueloPct < 36.0)) {

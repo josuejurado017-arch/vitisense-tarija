@@ -20,7 +20,7 @@ export class HeatmapOverlay {
   private readonly nodeValues = new Float32Array(MAX_NODOS);
   private readonly polyVerts: THREE.Vector2[] = [];
   /** Valor mostrado por nodo: se acerca al valor real de forma gradual para animar el cambio de color. */
-  private readonly valoresMostrados = new Map<number, number>();
+  private readonly valoresMostrados = new Map<string, number>();
   private ultimoTiempo = 0;
 
   constructor() {
@@ -181,19 +181,18 @@ export class HeatmapOverlay {
 
   actualizar(nodos: Nodo[], capa: CapaCalor, tiempoSegundos: number): void {
     const nodosConLectura = nodos.filter(n => n.nivelCascada > 0 && n.ultimaLectura && nodoOperativo(n));
-    const count = Math.min(nodosConLectura.length, MAX_NODOS);
 
     // Interpolacion exponencial (~2 s) hacia el valor real: el color sube o baja de forma visible
     const dt = Math.min(0.25, Math.max(0, tiempoSegundos - this.ultimoTiempo));
     this.ultimoTiempo = tiempoSegundos;
     const factor = 1 - Math.exp(-dt * 2.2);
 
-    for (let i = 0; i < count; i++) {
-      const n = nodosConLectura[i];
+    let count = 0;
+    for (const n of nodosConLectura) {
+      if (count >= MAX_NODOS) break;
       const l = n.ultimaLectura!;
-      this.nodePositions[i].set(n.posicionX3D, n.posicionZ3D);
 
-      let objetivo = 0.5;
+      let objetivo: number | null = null;
       switch (capa) {
         case 'humedad': objetivo = normHumedad(l); break;
         case 'temperatura': objetivo = normTemperatura(l); break;
@@ -203,10 +202,15 @@ export class HeatmapOverlay {
         case 'mildiu': objetivo = normMildiu(l); break;
         case 'drenaje': objetivo = normDrenaje(l); break;
       }
-      const previo = this.valoresMostrados.get(n.id) ?? objetivo;
+      // Sin sensor para esta capa (ej. temperatura de suelo en nodos reales): el nodo no se interpola
+      if (objetivo === null) continue;
+      const clave = `${capa}:${n.id}`;
+      const previo = this.valoresMostrados.get(clave) ?? objetivo;
       const mostrado = previo + (objetivo - previo) * factor;
-      this.valoresMostrados.set(n.id, mostrado);
-      this.nodeValues[i] = mostrado;
+      this.valoresMostrados.set(clave, mostrado);
+      this.nodePositions[count].set(n.posicionX3D, n.posicionZ3D);
+      this.nodeValues[count] = mostrado;
+      count++;
     }
 
     // 0: escala hidrica, 1: escala termica, 2: escala de riesgo (verde -> ambar -> rojo pulsante)

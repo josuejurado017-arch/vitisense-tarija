@@ -111,13 +111,14 @@ export interface Lectura {
   id: number;
   nodoId: number;
   fechaHoraUtc: string;
-  temperaturaSueloC: number;
+  /** null: el nodo fisico no tiene sonda de suelo. */
+  temperaturaSueloC?: number | null;
   humedadSueloPct: number;
   temperaturaAmbienteC: number;
   humedadAmbientePct: number;
-  gasHumoPpm: number;
-  lluviaMm?: number;
-  voltajeBateria: number;
+  gasHumoPpm?: number | null;
+  lluviaMm?: number | null;
+  voltajeBateria?: number | null;
   flagsEstado: number;
   /** Enlace live de hardware: humedad cruda del sensor (humedadSueloPct guarda el promedio movil de 5). */
   humedadSueloCrudaPct?: number | null;
@@ -315,16 +316,16 @@ export interface PaqueteLog {
   codigoNodo: string;
   nivelCascada: number;
   fechaHoraUtc: string;
-  temperaturaSueloC: number;
+  temperaturaSueloC?: number | null;
   humedadSueloPct: number;
   temperaturaAmbienteC?: number;
   humedadAmbientePct?: number;
   /** Presente solo en lecturas del enlace en vivo de hardware real. */
   humedadSueloCrudaPct?: number | null;
   sueloRawAdc?: number | null;
-  gasHumoPpm: number;
-  lluviaMm?: number;
-  voltajeBateria: number;
+  gasHumoPpm?: number | null;
+  lluviaMm?: number | null;
+  voltajeBateria?: number | null;
   flagsEstado: number;
 }
 

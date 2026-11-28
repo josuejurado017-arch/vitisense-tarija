@@ -43,7 +43,7 @@
         <span class="kpi-label">{{ i18n.t('kpi.nodes') }}</span>
         <span class="kpi-val">{{ k.nodosActivos }}/{{ k.totalNodos }}</span>
       </div>
-      <div class="kpi-item">
+      <div class="kpi-item" *ngIf="hayDatosBateria()">
         <span class="kpi-label">{{ i18n.t('kpi.battery') }}</span>
         <span class="kpi-val" [class.warn]="k.bateriaPromedioPct < 45">{{ k.bateriaPromedioPct }}%</span>
       </div>
@@ -147,7 +147,7 @@
     <label class="layer-filter" *ngIf="vistaActual() === '3d'">
       <span class="layer-filter-lbl">{{ i18n.t('layer.filtro') }}</span>
       <select class="layer-filter-select font-mono" [value]="store.capa()" (change)="onCambiarCapa($event)" [attr.aria-label]="i18n.t('layer.filtro')">
-        <option *ngFor="let c of capasCalor" [value]="c" [selected]="store.capa() === c">{{ i18n.t('layer.' + c) }}</option>
+        <option *ngFor="let c of capasDisponibles()" [value]="c" [selected]="store.capa() === c">{{ i18n.t('layer.' + c) }}</option>
       </select>
     </label>
   </div>
@@ -215,17 +215,30 @@
 
   <div class="status-pill-row">
     <span class="pill" [ngClass]="'st-' + n.estado.toLowerCase()">{{ i18n.tv(n.estado) }}</span>
-    <span class="pill" *ngIf="n.tieneSensorHumoMq2">{{ i18n.t('card.mq2Perimeter') }}</span>
-    <span class="pill muted">SLEEP {{ n.cicloDeepSleepMin }}m</span>
+    <span class="pill emerald-pill" *ngIf="esNodoReal(n)">{{ i18n.t('card.hardwareReal') }}</span>
+    <span class="pill" *ngIf="n.tieneSensorHumoMq2 && !esNodoReal(n)">{{ i18n.t('card.mq2Perimeter') }}</span>
+    <span class="pill muted" *ngIf="!esNodoReal(n)">SLEEP {{ n.cicloDeepSleepMin }}m</span>
   </div>
 
   <div class="metric-grid">
-    <div class="metric-box">
+    <ng-container *ngIf="esNodoReal(n) && n.ultimaLectura">
+      <div class="metric-box">
+        <span class="m-label">{{ i18n.t('vivo.tempAire') }}</span>
+        <span class="m-val">{{ n.ultimaLectura.temperaturaAmbienteC.toFixed(1) }} °C</span>
+        <span class="m-sub">temp_aire</span>
+      </div>
+      <div class="metric-box">
+        <span class="m-label">{{ i18n.t('vivo.humAire') }}</span>
+        <span class="m-val">{{ n.ultimaLectura.humedadAmbientePct.toFixed(0) }} %</span>
+        <span class="m-sub">hum_aire</span>
+      </div>
+    </ng-container>
+    <div class="metric-box" *ngIf="!esNodoReal(n)">
       <span class="m-label">{{ i18n.t('card.bat18650') }}</span>
       <span class="m-val">{{ n.porcentajeBateria }}%</span>
-      <span class="m-sub" *ngIf="n.ultimaLectura">{{ n.ultimaLectura.voltajeBateria.toFixed(2) }} V</span>
+      <span class="m-sub" *ngIf="n.ultimaLectura?.voltajeBateria != null">{{ n.ultimaLectura?.voltajeBateria?.toFixed(2) }} V</span>
     </div>
-    <div class="metric-box">
+    <div class="metric-box" *ngIf="!esNodoReal(n)">
       <span class="m-label">{{ i18n.t('card.rssi') }}</span>
       <span class="m-val">{{ n.rssiDbm }} dBm</span>
       <span class="m-sub">{{ i18n.t('card.parent') }}: {{ n.nodoPadreCodigo || 'GW-01' }}</span>
@@ -235,9 +248,9 @@
       <span class="m-val emerald">{{ n.ultimaLectura.humedadSueloPct.toFixed(1) }}%</span>
       <span class="m-sub">{{ n.ultimaLectura.humedadSueloCrudaPct != null ? i18n.t('card.smoothed') : i18n.t('card.capAdc') }}</span>
     </div>
-    <div class="metric-box" *ngIf="n.ultimaLectura">
+    <div class="metric-box" *ngIf="n.ultimaLectura && n.ultimaLectura.temperaturaSueloC != null">
       <span class="m-label">{{ i18n.t('card.rootTemp') }}</span>
-      <span class="m-val">{{ n.ultimaLectura.temperaturaSueloC.toFixed(1) }} C</span>
+      <span class="m-val">{{ n.ultimaLectura.temperaturaSueloC?.toFixed(1) }} C</span>
       <span class="m-sub">DS18B20</span>
     </div>
     <div class="metric-box metric-box-full" *ngIf="n.ultimaLectura && n.ultimaLectura.humedadSueloCrudaPct != null">
@@ -258,7 +271,7 @@
       </div>
       <span class="m-sub">{{ i18n.t('card.liveAt') }} {{ formatearFecha(n.ultimaLectura.fechaHoraUtc) }}</span>
     </div>
-    <div class="metric-box metric-box-full" *ngIf="n.ultimaLectura">
+    <div class="metric-box metric-box-full" *ngIf="n.ultimaLectura && n.ultimaLectura.lluviaMm != null">
       <div class="rain-metric-row">
         <div>
           <span class="m-label">{{ i18n.t('card.rain') }}</span>
@@ -271,7 +284,7 @@
     </div>
   </div>
 
-  <div class="frame-section" *ngIf="auth.canViewRawHex() && tramaNodoSeleccionado(); let tr">
+  <div class="frame-section" *ngIf="auth.canViewRawHex() && !esNodoReal(n) && tramaNodoSeleccionado(); let tr">
     <div class="sub-header">
       <span>{{ i18n.t('card.binaryFrame') }}</span>
     </div>
@@ -288,7 +301,7 @@
     <button class="btn-secondary" style="width:100%;" *ngIf="auth.canReportSupport()" (click)="abrirModalSoporte(n.codigoNodo)">
       {{ i18n.t('soporte.reportBtn') }}
     </button>
-    <button class="btn-danger-action full" *ngIf="n.tieneSensorHumoMq2 && auth.canSimulate()" (click)="dispararIncendio(n.codigoNodo)">
+    <button class="btn-danger-action full" *ngIf="n.tieneSensorHumoMq2 && !esNodoReal(n) && auth.canSimulate()" (click)="dispararIncendio(n.codigoNodo)">
       {{ i18n.t('card.testMq2') }}
     </button>
   </div>
@@ -370,7 +383,7 @@
         <span class="font-mono" [class.red]="(store.kpis()?.insumosBajoStockMinimo ?? 0) > 0">{{ store.kpis()?.insumosBajoStockMinimo ?? 0 }}</span>
       </span>
       <ng-template #bateriaOperario>
-        <span class="subtext">{{ i18n.t('kpi.battery') }}: {{ store.kpis()?.bateriaPromedioPct ?? '--' }}%</span>
+        <span class="subtext" *ngIf="hayDatosBateria()">{{ i18n.t('kpi.battery') }}: {{ store.kpis()?.bateriaPromedioPct ?? '--' }}%</span>
       </ng-template>
     </div>
   </div>
@@ -842,9 +855,12 @@
             [class.maint]="n.estado === 'EnMantenimiento' || n.estado === 'Reemplazado'"
             (click)="store.seleccionarNodo(n.id)">
             <span class="nc-code font-mono">{{ n.codigoNodo }}</span>
-            <span class="nc-bat font-mono" [class.low]="n.porcentajeBateria < 40">{{ n.porcentajeBateria }}%</span>
-            <span class="nc-rssi font-mono">{{ n.rssiDbm }} dBm</span>
-            <span class="nc-tag" *ngIf="n.tieneSensorHumoMq2">MQ-2</span>
+            <ng-container *ngIf="!esNodoReal(n)">
+              <span class="nc-bat font-mono" [class.low]="n.porcentajeBateria < 40">{{ n.porcentajeBateria }}%</span>
+              <span class="nc-rssi font-mono">{{ n.rssiDbm }} dBm</span>
+              <span class="nc-tag" *ngIf="n.tieneSensorHumoMq2">MQ-2</span>
+            </ng-container>
+            <span class="nc-tag" *ngIf="esNodoReal(n)">{{ i18n.t('card.hardwareReal') }}</span>
           </button>
         </div>
       </ng-container>
@@ -896,9 +912,9 @@
           <td class="font-mono emerald">{{ p.codigoNodo }}</td>
           <td class="font-mono">N{{ p.nivelCascada }}</td>
           <td class="font-mono">{{ p.humedadSueloPct.toFixed(1) }}%</td>
-          <td class="font-mono">{{ p.temperaturaSueloC.toFixed(1) }} C</td>
-          <td class="font-mono" [class.red]="p.gasHumoPpm > 100">{{ p.gasHumoPpm.toFixed(0) }}</td>
-          <td class="font-mono">{{ p.voltajeBateria.toFixed(2) }} V</td>
+          <td class="font-mono">{{ p.temperaturaSueloC != null ? p.temperaturaSueloC.toFixed(1) + ' C' : '--' }}</td>
+          <td class="font-mono" [class.red]="(p.gasHumoPpm ?? 0) > 100">{{ p.gasHumoPpm != null ? p.gasHumoPpm.toFixed(0) : '--' }}</td>
+          <td class="font-mono">{{ p.voltajeBateria != null ? p.voltajeBateria.toFixed(2) + ' V' : '--' }}</td>
         </tr>
       </tbody>
     </table>
@@ -2248,7 +2264,7 @@
             <span class="lbl">{{ i18n.t('dash.gwNodos') }}</span>
             <span class="font-mono">{{ store.kpis()?.nodosActivos ?? '--' }}/{{ store.kpis()?.totalNodos ?? '--' }}</span>
           </div>
-          <div class="dash-gw-row">
+          <div class="dash-gw-row" *ngIf="hayDatosBateria()">
             <span class="lbl">{{ i18n.t('dash.gwBateria') }}</span>
             <span class="font-mono" [class.warn]="(store.kpis()?.bateriaPromedioPct ?? 100) < 45">{{ store.kpis()?.bateriaPromedioPct ?? '--' }}%</span>
           </div>

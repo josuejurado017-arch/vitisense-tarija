@@ -50,8 +50,25 @@ export class HudComponent implements AfterViewInit, OnDestroy {
     this.store.logPaquetes().filter(l => l.humedadSueloCrudaPct != null).slice(0, 20)
   );
 
-  /** Capas del mapa de calor disponibles en el filtro del Gemelo 3D. */
-  readonly capasCalor: CapaCalor[] = ['humedad', 'drenaje', 'humAire', 'tempAire', 'mildiu', 'temperatura', 'riesgo'];
+  /** Nodo con datos reales del hardware: su ultima lectura llego por el enlace en vivo. */
+  esNodoReal(n: Nodo | null | undefined): boolean {
+    return n?.ultimaLectura?.humedadSueloCrudaPct != null;
+  }
+
+  /**
+   * Capas del filtro del Gemelo 3D: solo las que algun nodo operativo de la finca mide de verdad.
+   * Temperatura de suelo y MQ-2 desaparecen si ningun nodo envia esos datos.
+   */
+  readonly capasDisponibles = computed<CapaCalor[]>(() => {
+    const lecturas = this.nodosVivo().map(n => n.ultimaLectura).filter(l => !!l);
+    const capas: CapaCalor[] = ['humedad', 'drenaje', 'humAire', 'tempAire', 'mildiu'];
+    if (lecturas.some(l => l!.temperaturaSueloC != null)) capas.push('temperatura');
+    if (lecturas.some(l => l!.gasHumoPpm != null)) capas.push('riesgo');
+    return capas;
+  });
+
+  /** Hay al menos un nodo operativo cuya bateria no es real (nodo de demo con sensor de bateria). */
+  readonly hayDatosBateria = computed(() => this.nodosVivo().some(n => !this.esNodoReal(n)));
 
   /** Valor real del nodo para la capa activa, con su unidad (panel en vivo del 3D). */
   valorCapa(n: Nodo, capa: CapaCalor): string {
@@ -62,9 +79,9 @@ export class HudComponent implements AfterViewInit, OnDestroy {
       case 'drenaje': return `${l.humedadSueloPct.toFixed(1)} %`;
       case 'humAire': return `${l.humedadAmbientePct.toFixed(0)} %`;
       case 'tempAire': return `${l.temperaturaAmbienteC.toFixed(1)} °C`;
-      case 'temperatura': return `${l.temperaturaSueloC.toFixed(1)} °C`;
+      case 'temperatura': return l.temperaturaSueloC == null ? '--' : `${l.temperaturaSueloC.toFixed(1)} °C`;
       case 'mildiu': return `${riesgoMildiuPct(l).toFixed(0)} %`;
-      case 'riesgo': return `${l.gasHumoPpm.toFixed(0)} ppm`;
+      case 'riesgo': return l.gasHumoPpm == null ? '--' : `${l.gasHumoPpm.toFixed(0)} ppm`;
     }
   }
 
@@ -78,7 +95,7 @@ export class HudComponent implements AfterViewInit, OnDestroy {
       case 'mildiu': { const r = riesgoMildiuPct(l); return r >= 75 ? 'alto' : r >= 55 ? 'warn' : 'ok'; }
       case 'tempAire': return l.temperaturaAmbienteC >= 32 ? 'alto' : l.temperaturaAmbienteC >= 28 ? 'warn' : 'ok';
       case 'humAire': return l.humedadAmbientePct >= 85 ? 'alto' : l.humedadAmbientePct >= 70 ? 'warn' : 'ok';
-      case 'riesgo': return l.gasHumoPpm >= 120 ? 'alto' : l.gasHumoPpm >= 60 ? 'warn' : 'ok';
+      case 'riesgo': { const g = l.gasHumoPpm ?? 0; return g >= 120 ? 'alto' : g >= 60 ? 'warn' : 'ok'; }
       default: return 'ok';
     }
   }
@@ -178,6 +195,13 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   fincaPerfil: PerfilTopografico = 'ValleEnL';
 
   constructor() {
+    // Si la capa elegida ya no tiene datos reales en la finca activa, volver a humedad de suelo
+    effect(() => {
+      const disponibles = this.capasDisponibles();
+      if (this.store.nodos().length > 0 && !disponibles.includes(untracked(this.store.capa))) {
+        this.store.capa.set('humedad');
+      }
+    });
     // Monitor en vivo o Gemelo 3D abiertos: nodos y lecturas cada 2 s (ademas del polling general)
     effect(() => {
       const abierto = (this.store.vista() === 'vivo' && this.vistaActual() === 'dashboard') || this.vistaActual() === '3d';

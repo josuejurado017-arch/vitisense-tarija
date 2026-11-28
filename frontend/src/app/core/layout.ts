@@ -146,10 +146,11 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 /** 0 = déficit hídrico severo, 1 = humedad capacitiva óptima. */
 export const normHumedad = (l: Lectura) => clamp01((l.humedadSueloPct - 20) / 35);
 /** 0 = suelo frío, 1 = estrés térmico radicular (DS18B20). */
-export const normTemperatura = (l: Lectura) => clamp01((l.temperaturaSueloC - 12) / 20);
+export const normTemperatura = (l: Lectura): number | null =>
+  l.temperaturaSueloC == null ? null : clamp01((l.temperaturaSueloC - 12) / 20);
 /** Riesgo perimetral: máximo entre gas MQ-2 y temperatura ambiente anómala. */
-export const normRiesgo = (l: Lectura) =>
-  Math.max(clamp01(l.gasHumoPpm / 350), clamp01((l.temperaturaAmbienteC - 28) / 20));
+export const normRiesgo = (l: Lectura): number | null =>
+  l.gasHumoPpm == null ? null : Math.max(clamp01(l.gasHumoPpm / 350), clamp01((l.temperaturaAmbienteC - 28) / 20));
 
 /** Misma formula del Copiloto local (IaAgronomicaService.ScoreMildiu), acotada a 0..95 %. */
 export const riesgoMildiuPct = (l: Lectura) => {
