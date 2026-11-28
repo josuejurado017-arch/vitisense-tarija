@@ -18,8 +18,12 @@ yarn-error.log*
 # OS / Editor
 .DS_Store
 Thumbs.db
+.vs/
 .vscode/
 .idea/
 
 # Test / MCP artifacts
 .playwright-mcp/
+
+# Mantener compilado Angular embebido para despliegue monolitico
+!backend/VitiSense.Api/public/
