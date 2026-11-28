@@ -10,13 +10,34 @@
       <span class="badge-status" [class.alert]="store.alertas().length > 0">
         {{ store.alertas().length > 0 ? store.alertas().length + ' ' + i18n.t('status.alerts') : i18n.t('status.online') }}
       </span>
+
+      <!-- Selector Multi-Finca (Bodegas Kohlberg — Tarija) -->
+      <div class="estate-switcher" *ngIf="store.fincas().length > 0">
+        <select
+          class="estate-select font-mono"
+          [attr.aria-label]="i18n.t('finca.selectorLabel')"
+          [value]="store.fincaActivaId()"
+          (change)="onCambiarFinca($event)">
+          <option *ngFor="let f of store.fincas()" [value]="f.id" [selected]="f.id === store.fincaActivaId()">
+            {{ f.nombre }} ({{ f.superficieHa }} ha)
+          </option>
+        </select>
+        <button
+          type="button"
+          class="btn-new-estate"
+          *ngIf="auth.canManageInsumos()"
+          [title]="i18n.t('finca.newTitle')"
+          (click)="abrirModalFinca()">
+          + {{ i18n.t('finca.newShort') }}
+        </button>
+      </div>
     </div>
 
     <!-- Cintas de Telemetria Global (Desktop) -->
     <div class="kpi-ribbon" *ngIf="store.kpis(); let k">
       <div class="kpi-item">
         <span class="kpi-label">{{ i18n.t('kpi.gateway') }}</span>
-        <span class="kpi-val emerald">GW-01</span>
+        <span class="kpi-val emerald">{{ store.fincaActiva()?.gatewayAsignado || 'GW-01' }}</span>
       </div>
       <div class="kpi-item">
         <span class="kpi-label">{{ i18n.t('kpi.nodes') }}</span>
@@ -30,7 +51,7 @@
         <span class="kpi-label">{{ i18n.t('kpi.moisture') }}</span>
         <span class="kpi-val emerald">{{ k.humedadSueloPromedioPct }}%</span>
       </div>
-      <div class="kpi-item">
+      <div class="kpi-item" *ngIf="!auth.isOperario()">
         <span class="kpi-label">{{ i18n.t('kpi.lowStock') }}</span>
         <span class="kpi-val" [class.warn]="k.insumosBajoStockMinimo > 0">{{ k.insumosBajoStockMinimo }}</span>
       </div>
@@ -70,10 +91,10 @@
         {{ i18n.t('nav.ordenes') }}
         <span class="nav-count" *ngIf="store.ordenesPendientes().length > 0">{{ store.ordenesPendientes().length }}</span>
       </button>
-      <button class="nav-btn" [class.active]="store.vista() === 'red'" (click)="alternarVista('red')">
+      <button class="nav-btn" *ngIf="!auth.isOperario()" [class.active]="store.vista() === 'red'" (click)="alternarVista('red')">
         {{ i18n.t('nav.red') }}
       </button>
-      <button class="nav-btn" [class.active]="store.vista() === 'ia'" *ngIf="auth.canApproveIa()" (click)="alternarVista('ia')">
+      <button class="nav-btn" *ngIf="auth.canApproveIa()" [class.active]="store.vista() === 'ia'" (click)="alternarVista('ia')">
         {{ i18n.t('nav.ia') }}
       </button>
       <button class="nav-btn" *ngIf="auth.canAccessInfra()" [class.active]="store.vista() === 'infra'" (click)="alternarVista('infra')">
@@ -83,10 +104,10 @@
       <button class="nav-btn" [class.active]="store.vista() === 'labores'" (click)="alternarVista('labores')">
         {{ i18n.t('nav.labores') }}
       </button>
-      <button class="nav-btn" [class.active]="store.vista() === 'inventario'" (click)="alternarVista('inventario')">
+      <button class="nav-btn" *ngIf="!auth.isOperario()" [class.active]="store.vista() === 'inventario'" (click)="alternarVista('inventario')">
         {{ i18n.t('nav.inventario') }}
       </button>
-      <button class="nav-btn" [class.active]="store.vista() === 'lotes'" (click)="alternarVista('lotes')">
+      <button class="nav-btn" *ngIf="!auth.isOperario()" [class.active]="store.vista() === 'lotes'" (click)="alternarVista('lotes')">
         {{ i18n.t('nav.lotes') }}
       </button>
       <button class="nav-btn" *ngIf="auth.canViewCosts()" [class.active]="store.vista() === 'impacto'" (click)="alternarVista('impacto')">
@@ -170,6 +191,17 @@
       <span class="m-label">{{ i18n.t('card.rootTemp') }}</span>
       <span class="m-val">{{ n.ultimaLectura.temperaturaSueloC.toFixed(1) }} C</span>
       <span class="m-sub">DS18B20</span>
+    </div>
+    <div class="metric-box metric-box-full" *ngIf="n.ultimaLectura">
+      <div class="rain-metric-row">
+        <div>
+          <span class="m-label">{{ i18n.t('card.rain') }}</span>
+          <span class="m-sub">{{ (n.ultimaLectura.lluviaMm ?? 0) > 2 ? i18n.t('card.rainActive') : i18n.t('card.rainDry') }}</span>
+        </div>
+        <span class="m-val font-mono" [class.rain-active]="(n.ultimaLectura.lluviaMm ?? 0) > 0">
+          {{ (n.ultimaLectura.lluviaMm ?? 0).toFixed(1) }} mm/h
+        </span>
+      </div>
     </div>
   </div>
 
@@ -425,7 +457,7 @@
 <!-- ====================================================================== -->
 <!-- MONITOR DE RED & CASCADA ESP-NOW                                       -->
 <!-- ====================================================================== -->
-<section class="modal-panel glass-panel" *ngIf="store.vista() === 'red'">
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'red' && !auth.isOperario()">
   <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
@@ -449,13 +481,18 @@
       {{ store.simulando() ? i18n.t('red.simRunning') : i18n.t('red.simCycle') }}
     </button>
 
-    <button class="btn-danger-action" (click)="dispararIncendio('V-10')">
+    <button
+      class="btn-danger-action"
+      data-testid="btn-fire-test"
+      [attr.data-nodo]="nodoPruebaIncendio()?.codigoNodo ?? ''"
+      [disabled]="!nodoPruebaIncendio()"
+      (click)="dispararIncendioPrueba()">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
         <line x1="12" y1="9" x2="12" y2="13"></line>
         <line x1="12" y1="17" x2="12.01" y2="17"></line>
       </svg>
-      {{ i18n.t('red.simFire') }}
+      {{ etiquetaPruebaIncendio() }}
     </button>
   </div>
   <ng-template #noSimPrivileges>
@@ -660,7 +697,12 @@
             <h4>{{ p.parcelaNombre }}</h4>
             <span class="subtext">{{ p.variedadUva }} · {{ i18n.tv(p.estadoFenologico) }} ({{ p.gradosBrix }} Brix) · {{ p.hectareas }} ha</span>
           </div>
-          <span class="risk-badge" [ngClass]="'risk-' + p.nivelRiesgo.toLowerCase()">{{ i18n.tv(p.nivelRiesgo).toUpperCase() }}</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="pill rain-pill font-mono" *ngIf="(p.lluviaMm ?? 0) > 0">
+              {{ i18n.t('ia.rainBadge') }} {{ (p.lluviaMm ?? 0).toFixed(1) }} mm/h
+            </span>
+            <span class="risk-badge" [ngClass]="'risk-' + p.nivelRiesgo.toLowerCase()">{{ i18n.tv(p.nivelRiesgo).toUpperCase() }}</span>
+          </div>
         </div>
 
         <div class="ia-metrics-row">
@@ -684,7 +726,9 @@
           </div>
           <div>
             <span class="lbl">{{ i18n.t('ia.dose') }}</span>
-            <span class="val font-mono emerald">{{ p.dosisRecomendadaM3 > 0 ? p.dosisRecomendadaM3 + ' m3 (' + p.horasRiegoRecomendadas + 'h)' : i18n.t('ia.optimalZero') }}</span>
+            <span class="val font-mono emerald">
+              {{ p.dosisRecomendadaM3 > 0 ? p.dosisRecomendadaM3 + ' m3 (' + p.horasRiegoRecomendadas + 'h)' : (p.riegoPospuestoPorLluvia ? i18n.t('ia.rainPostponed') : i18n.t('ia.optimalZero')) }}
+            </span>
           </div>
           <div>
             <span class="lbl">{{ i18n.t('ia.confidence') }}</span>
@@ -1187,6 +1231,22 @@
     </div>
   </div>
 
+  <!-- Resumen Financiero Ejecutivo en Cabecera de Labores (solo Admin / Soporte) -->
+  <div class="kpi-cards-3" *ngIf="auth.canViewCosts()">
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('fin.laborSpend') }}</span>
+      <span class="val font-mono">Bs. {{ store.gastoLaboresBob().toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+    </div>
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('fin.warehouseVal') }}</span>
+      <span class="val font-mono emerald">Bs. {{ store.valorInventarioBob().toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+    </div>
+    <div class="summary-card">
+      <span class="lbl">{{ i18n.t('fin.auditedTasks') }}</span>
+      <span class="val font-mono">{{ store.labores().length }}</span>
+    </div>
+  </div>
+
   <div class="irrigation-grid">
     <div class="irrigation-card" *ngFor="let hp of store.humedadParcelas(); trackBy: trackByHumedadParcela" [class.risk]="hp.enRiesgo">
       <div class="ic-top">
@@ -1324,7 +1384,7 @@
 <!-- ====================================================================== -->
 <!-- INVENTARIO AGRICOLA                                                    -->
 <!-- ====================================================================== -->
-<section class="modal-panel glass-panel" *ngIf="store.vista() === 'inventario'">
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'inventario' && !auth.isOperario()">
   <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
@@ -1343,7 +1403,7 @@
     </div>
   </div>
 
-  <div class="kpi-cards-3">
+  <div class="kpi-cards-4">
     <div class="summary-card">
       <span class="lbl">{{ i18n.t('inv.total') }}</span>
       <span class="val font-mono">{{ store.insumos().length }}</span>
@@ -1353,8 +1413,12 @@
       <span class="val font-mono" [class.red]="store.insumosCriticos().length > 0">{{ store.insumosCriticos().length }}</span>
     </div>
     <div class="summary-card" *ngIf="auth.canViewCosts()">
-      <span class="lbl">{{ i18n.t('inv.value') }}</span>
-      <span class="val font-mono emerald">Bs. {{ store.valorInventarioBob().toLocaleString('es-BO', { minimumFractionDigits: 2 }) }}</span>
+      <span class="lbl">{{ i18n.t('fin.warehouseVal') }}</span>
+      <span class="val font-mono emerald">Bs. {{ store.valorInventarioBob().toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
+    </div>
+    <div class="summary-card" *ngIf="auth.canViewCosts()">
+      <span class="lbl">{{ i18n.t('fin.laborSpend') }}</span>
+      <span class="val font-mono">Bs. {{ store.gastoLaboresBob().toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span>
     </div>
   </div>
 
@@ -1380,8 +1444,53 @@
         </div>
       </div>
       <div class="insumo-bar">
-        <div class="bar-fill" [style.width.%]="Math.min(100, (i.stockActual / (i.stockMinimo * 2.5)) * 100)"></div>
+        <div class="bar-fill" [style.width.%]="i.stockMinimo > 0 ? Math.min(100, (i.stockActual / (i.stockMinimo * 2.5)) * 100) : 100"></div>
       </div>
+      <div class="insumo-restock-row" *ngIf="auth.canManageInsumos()">
+        <button
+          type="button"
+          class="btn-restock"
+          [class.btn-restock-urgent]="i.stockActual <= i.stockMinimo"
+          (click)="abrirReponerInsumo(i)">
+          + {{ i18n.t('inv.restock') }}
+        </button>
+      </div>
+      <form
+        class="restock-inline-box"
+        *ngIf="auth.canManageInsumos() && reponiendoInsumoId() === i.id"
+        (ngSubmit)="confirmarReponerInsumo(i)">
+        <div class="restock-fields">
+          <label class="restock-field">
+            <span>{{ i18n.t('inv.restockQty') }} ({{ i.unidad }})</span>
+            <input
+              type="number"
+              step="0.5"
+              min="0.1"
+              class="restock-input font-mono"
+              [(ngModel)]="reposicionCantidad"
+              [name]="'repCant-' + i.id"
+              required />
+          </label>
+          <label class="restock-field">
+            <span>{{ i18n.t('inv.restockCostOpt') }}</span>
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              class="restock-input font-mono"
+              [(ngModel)]="reposicionCostoBs"
+              [name]="'repCost-' + i.id" />
+          </label>
+        </div>
+        <div class="restock-actions">
+          <button type="submit" class="btn-primary-action btn-restock-confirm" [disabled]="guardandoReposicion()">
+            {{ i18n.t('inv.confirmRestock') }}
+          </button>
+          <button type="button" class="btn-mini" (click)="cancelarReponerInsumo()">
+            {{ i18n.t('common.cancel') }}
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 </section>
@@ -1434,7 +1543,7 @@
       </div>
       <div class="modal-buttons">
         <button type="button" class="btn-secondary" (click)="mostrarModalInsumo.set(false)">{{ i18n.t('common.cancel') }}</button>
-        <button type="submit" class="btn-primary-action">{{ i18n.t('common.save') }}</button>
+        <button type="submit" class="btn-primary-action" [disabled]="guardandoInsumo()">{{ i18n.t('common.save') }}</button>
       </div>
     </form>
   </div>
@@ -1485,7 +1594,7 @@
 <!-- ====================================================================== -->
 <!-- TRAZABILIDAD Y LOTES DE COSECHA                                        -->
 <!-- ====================================================================== -->
-<section class="modal-panel glass-panel" *ngIf="store.vista() === 'lotes'">
+<section class="modal-panel glass-panel" *ngIf="store.vista() === 'lotes' && !auth.isOperario()">
   <div class="sheet-handle"></div>
   <div class="panel-header">
     <div>
@@ -1739,6 +1848,58 @@
       <div class="modal-buttons">
         <button type="button" class="btn-secondary" (click)="mostrarModalSoporte.set(false)">{{ i18n.t('common.cancel') }}</button>
         <button type="submit" class="btn-primary-action">{{ i18n.t('soporte.submit') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL REGISTRAR NUEVA FINCA / VINEDO EN 3D -->
+<div class="modal-backdrop" *ngIf="mostrarModalFinca()">
+  <div class="modal-card glass-panel">
+    <div class="panel-header">
+      <div>
+        <span class="badge-mini">{{ i18n.t('finca.modalBadge') }}</span>
+        <h3>{{ i18n.t('finca.newTitle') }}</h3>
+      </div>
+      <button type="button" class="btn-close" (click)="mostrarModalFinca.set(false)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+    <form class="tactical-form" (ngSubmit)="guardarNuevaFinca()">
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('finca.nameLabel') }}</label>
+          <input type="text" [(ngModel)]="fincaNombre" name="fNom" [placeholder]="i18n.t('finca.namePh')" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('finca.locationLabel') }}</label>
+          <input type="text" [(ngModel)]="fincaUbicacion" name="fUbi" [placeholder]="i18n.t('finca.locationPh')" required />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>{{ i18n.t('finca.areaLabel') }}</label>
+          <input type="number" step="0.5" min="1" max="500" [(ngModel)]="fincaSuperficie" name="fSup" required />
+        </div>
+        <div class="form-group">
+          <label>{{ i18n.t('finca.varietyLabel') }}</label>
+          <input type="text" [(ngModel)]="fincaVariedad" name="fVar" placeholder="Syrah / Malbec / Tannat" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>{{ i18n.t('finca.profileLabel') }}</label>
+        <select [(ngModel)]="fincaPerfil" name="fProf">
+          <option value="PoligonoQuebrada">{{ i18n.t('finca.profQuebrada') }}</option>
+          <option value="ValleEnL">{{ i18n.t('finca.profValleL') }}</option>
+          <option value="TerrazaRio">{{ i18n.t('finca.profTerraza') }}</option>
+        </select>
+      </div>
+      <div class="modal-buttons">
+        <button type="button" class="btn-secondary" (click)="mostrarModalFinca.set(false)">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action" [disabled]="guardandoFinca()">{{ i18n.t('finca.submitBtn') }}</button>
       </div>
     </form>
   </div>

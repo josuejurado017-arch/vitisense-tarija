@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Nodo } from '../core/models';
+import { Nodo, PerfilTopografico } from '../core/models';
 import { alturaTerreno, texturaResplandor } from './terrain';
 import { SLOT_GAP_MS, SLOT_MS } from '../core/store';
 
@@ -10,6 +10,7 @@ export interface VisualNodo {
   led: THREE.Mesh;
   luz: THREE.PointLight;
   pick: THREE.Mesh;
+  haloTelemetria: THREE.Mesh;
   anilloSeleccion: THREE.Mesh;
 }
 
@@ -47,9 +48,8 @@ export class RedNodos3D {
   private readonly ondasIncendio: OndaIncendio[] = [];
   private readonly texturaSprite = texturaResplandor();
   private readonly pickObjects: THREE.Object3D[] = [];
-
-  private tSimulacionInicio = -1;
-  private animandoCiclo = false;
+  private ultimoPerfil: PerfilTopografico = 'PoligonoQuebrada';
+  private ultimoGwKey = '';
 
   constructor() {
     this.grupo.name = 'redNodos3D';
@@ -59,35 +59,47 @@ export class RedNodos3D {
     return this.pickObjects;
   }
 
+  get cantidadNodosRenderizados(): number {
+    return this.visualNodos.size;
+  }
+
   /**
-   * Reconstruye o sincroniza la geometría de los nodos y los enlaces cascada.
+   * Reconstruye o sincroniza la geometría de los nodos y los enlaces cascada para la finca activa.
    */
-  sincronizar(nodos: Nodo[], alturaGateway: number): void {
-    // Si no cambiaron los IDs, sólo actualizamos estados visuales
-    const mismosIds = nodos.length === this.visualNodos.size && nodos.every(n => this.visualNodos.has(n.id));
+  sincronizar(nodos: Nodo[], posGateway: THREE.Vector3, perfil: PerfilTopografico): void {
+    const nodosCampo = nodos.filter(n => n.nivelCascada > 0);
+    const gwKey = `${perfil}:${posGateway.x.toFixed(1)},${posGateway.z.toFixed(1)}`;
+    const mismosIds =
+      this.ultimoPerfil === perfil &&
+      this.ultimoGwKey === gwKey &&
+      nodosCampo.length === this.visualNodos.size &&
+      nodosCampo.every(n => this.visualNodos.has(n.id));
 
     if (mismosIds) {
-      this.actualizarEstados(nodos);
+      this.actualizarEstados(nodosCampo);
       return;
     }
 
-    // Reconstrucción completa de la red
+    this.ultimoPerfil = perfil;
+    this.ultimoGwKey = gwKey;
+
+    // Reconstrucción limpia de la red para la finca activa
     while (this.grupo.children.length > 0) {
       this.grupo.remove(this.grupo.children[0]);
     }
     this.visualNodos.clear();
     this.enlaces.length = 0;
+    this.pulsos.length = 0;
+    this.ondasIncendio.length = 0;
     this.pickObjects.length = 0;
 
-    const nodoMap = new Map<number, Nodo>(nodos.map(n => [n.id, n]));
+    const gatewayNodoIds = new Set(nodos.filter(n => n.nivelCascada === 0).map(n => n.id));
 
-    // 1. Construir modelos de nodos de campo
-    for (const nodo of nodos) {
-      if (nodo.nivelCascada === 0) continue; // El Gateway GW-01 se modela en terrain.ts
-
+    // 1. Construir modelos de nodos de campo (poste + caja IP67 + panel solar + antena + halo pulsante)
+    for (const nodo of nodosCampo) {
       const x = nodo.posicionX3D;
       const z = nodo.posicionZ3D;
-      const ySuelo = alturaTerreno(x, z);
+      const ySuelo = alturaTerreno(x, z, perfil);
       const pos = new THREE.Vector3(x, ySuelo, z);
 
       const visual = this.crearModeloNodo(nodo, pos);
@@ -96,33 +108,27 @@ export class RedNodos3D {
       this.pickObjects.push(visual.pick);
     }
 
-    // Posición del cabezal receptor del Gateway
-    const posGw = new THREE.Vector3(0, alturaGateway, 0);
-
-    // 2. Construir enlaces topológicos ESP-NOW
-    for (const nodo of nodos) {
-      if (nodo.nivelCascada === 0 || !nodo.nodoPadreId) continue;
-
+    // 2. Construir enlaces topológicos ESP-NOW hacia el padre o Gateway de la finca activa
+    for (const nodo of nodosCampo) {
       const origenVisual = this.visualNodos.get(nodo.id);
       if (!origenVisual) continue;
 
-      const pOrigen = origenVisual.posicion.clone().add(new THREE.Vector3(0, 2.2, 0));
+      const pOrigen = origenVisual.posicion.clone().add(new THREE.Vector3(0, 2.3, 0));
       let pDestino: THREE.Vector3;
 
-      if (nodo.nodoPadreId === 1 || nodo.nodoPadreCodigo === 'GW-01' || nodo.nivelCascada === 1) {
-        pDestino = posGw;
+      if (!nodo.nodoPadreId || gatewayNodoIds.has(nodo.nodoPadreId) || nodo.nivelCascada === 1) {
+        pDestino = posGateway.clone();
       } else {
         const padreVisual = this.visualNodos.get(nodo.nodoPadreId);
-        pDestino = padreVisual ? padreVisual.posicion.clone().add(new THREE.Vector3(0, 2.2, 0)) : posGw;
+        pDestino = padreVisual ? padreVisual.posicion.clone().add(new THREE.Vector3(0, 2.3, 0)) : posGateway.clone();
       }
 
-      this.crearEnlace(nodo.id, nodo.nodoPadreId, pOrigen, pDestino, nodo.rssiDbm, false);
+      this.crearEnlace(nodo.id, nodo.nodoPadreId ?? 0, pOrigen, pDestino, nodo.rssiDbm, false);
 
-      // Enlace de respaldo si existe
       if (nodo.nodoPadreRespaldoId) {
         const respaldoVisual = this.visualNodos.get(nodo.nodoPadreRespaldoId);
         if (respaldoVisual) {
-          const pDestinoResp = respaldoVisual.posicion.clone().add(new THREE.Vector3(0, 2.2, 0));
+          const pDestinoResp = respaldoVisual.posicion.clone().add(new THREE.Vector3(0, 2.3, 0));
           this.crearEnlace(nodo.id, nodo.nodoPadreRespaldoId, pOrigen, pDestinoResp, nodo.rssiDbm - 6, true);
         }
       }
@@ -134,77 +140,91 @@ export class RedNodos3D {
     grupo.position.copy(pos);
 
     // Poste de montaje táctico (aluminio anodizado oscuro)
-    const geoPoste = new THREE.CylinderGeometry(0.06, 0.08, 2.2, 6);
-    const matPoste = new THREE.MeshStandardMaterial({ color: 0x4a5560, metalness: 0.8, roughness: 0.3 });
+    const geoPoste = new THREE.CylinderGeometry(0.065, 0.085, 2.3, 6);
+    const matPoste = new THREE.MeshStandardMaterial({ color: 0x566471, metalness: 0.8, roughness: 0.3 });
     const poste = new THREE.Mesh(geoPoste, matPoste);
-    poste.position.y = 1.1;
+    poste.position.y = 1.15;
     poste.castShadow = true;
     grupo.add(poste);
 
-    // Caja IP67 para ESP32 + Módulo de carga LiPo
-    const geoCaja = new THREE.BoxGeometry(0.42, 0.55, 0.32);
+    // Caja IP67 para ESP32 + bateria 18650
+    const geoCaja = new THREE.BoxGeometry(0.44, 0.56, 0.34);
     const matCaja = new THREE.MeshStandardMaterial({ color: 0x18242c, roughness: 0.45 });
     const caja = new THREE.Mesh(geoCaja, matCaja);
-    caja.position.y = 1.85;
+    caja.position.y = 1.88;
     caja.castShadow = true;
     grupo.add(caja);
 
-    // Pequeño Panel Solar superior (tilted 30 grados)
-    const geoPanel = new THREE.BoxGeometry(0.65, 0.04, 0.52);
-    const matPanel = new THREE.MeshStandardMaterial({ color: 0x0c2538, metalness: 0.9, roughness: 0.2 });
+    // Panel solar inclinado (30 grados)
+    const geoPanel = new THREE.BoxGeometry(0.72, 0.04, 0.56);
+    const matPanel = new THREE.MeshStandardMaterial({ color: 0x0e293f, metalness: 0.9, roughness: 0.2 });
     const panel = new THREE.Mesh(geoPanel, matPanel);
-    panel.position.set(0, 2.18, 0);
-    panel.rotation.x = 0.5;
+    panel.position.set(0, 2.24, 0);
+    panel.rotation.x = 0.52;
     panel.castShadow = true;
     grupo.add(panel);
 
-    // Si tiene sensor de humo MQ-2 (solo perímetro)
+    // Sensor de humo MQ-2 en nodos perimetrales
     if (nodo.tieneSensorHumoMq2) {
       const geoMq2 = new THREE.CylinderGeometry(0.12, 0.12, 0.24, 12);
-      const matMq2 = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.7, roughness: 0.35 });
+      const matMq2 = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.7, roughness: 0.35 });
       const mq2 = new THREE.Mesh(geoMq2, matMq2);
-      mq2.position.set(0.24, 1.85, 0);
+      mq2.position.set(0.25, 1.88, 0);
       mq2.rotation.z = Math.PI / 2;
       grupo.add(mq2);
     }
 
-    // Antena omnidireccional tipo látigo 2.4 GHz
-    const geoAntena = new THREE.CylinderGeometry(0.02, 0.02, 0.65, 6);
+    // Antena omnidireccional LoRa / ESP-NOW 2.4 GHz
+    const geoAntena = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6);
     const antena = new THREE.Mesh(geoAntena, matPoste);
-    antena.position.set(0, 2.5, 0.15);
+    antena.position.set(0, 2.58, 0.16);
     grupo.add(antena);
 
-    // LED de baliza / estado telemetría
-    const geoLed = new THREE.SphereGeometry(0.1, 10, 8);
-    const colorLed = this.determinarColorEstado(nodo.estado);
-    const matLed = new THREE.MeshBasicMaterial({ color: colorLed });
+    // LED baliza superior
+    const colorTelemetria = this.determinarColorTelemetria(nodo);
+    const geoLed = new THREE.SphereGeometry(0.11, 10, 8);
+    const matLed = new THREE.MeshBasicMaterial({ color: colorTelemetria });
     const led = new THREE.Mesh(geoLed, matLed);
-    led.position.set(0, 2.85, 0.15);
+    led.position.set(0, 2.96, 0.16);
     grupo.add(led);
 
-    const luz = new THREE.PointLight(colorLed, 2.5, 8, 2);
+    const luz = new THREE.PointLight(colorTelemetria, 2.2, 9, 2);
     luz.position.copy(led.position);
     grupo.add(luz);
 
-    // Anillo táctico de selección en el suelo
-    const geoAnillo = new THREE.RingGeometry(1.4, 1.7, 24);
+    // Anillo halo pulsante en el suelo segun telemetria viva (cian/verde optimo, ambar deficit, rojo MQ-2)
+    const geoHalo = new THREE.RingGeometry(1.05, 1.65, 28);
+    geoHalo.rotateX(-Math.PI / 2);
+    const matHalo = new THREE.MeshBasicMaterial({
+      color: colorTelemetria,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false
+    });
+    const haloTelemetria = new THREE.Mesh(geoHalo, matHalo);
+    haloTelemetria.position.y = 0.18;
+    grupo.add(haloTelemetria);
+
+    // Anillo tactico exterior de seleccion
+    const geoAnillo = new THREE.RingGeometry(2.0, 2.35, 32);
     geoAnillo.rotateX(-Math.PI / 2);
     const matAnillo = new THREE.MeshBasicMaterial({
-      color: 0x00f0b5,
+      color: 0xf8fafc,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0,
       depthWrite: false
     });
     const anilloSeleccion = new THREE.Mesh(geoAnillo, matAnillo);
-    anilloSeleccion.position.y = 0.08;
+    anilloSeleccion.position.y = 0.24;
     grupo.add(anilloSeleccion);
 
     // Cilindro invisible ampliado para Raycast picking interactivo
-    const geoPick = new THREE.CylinderGeometry(1.6, 1.6, 3.5, 8);
+    const geoPick = new THREE.CylinderGeometry(2.1, 2.1, 4.0, 8);
     const matPick = new THREE.MeshBasicMaterial({ visible: false });
     const pick = new THREE.Mesh(geoPick, matPick);
-    pick.position.y = 1.75;
+    pick.position.y = 1.9;
     pick.userData = { tipo: 'nodo', nodoId: nodo.id };
     grupo.add(pick);
 
@@ -215,6 +235,7 @@ export class RedNodos3D {
       led,
       luz,
       pick,
+      haloTelemetria,
       anilloSeleccion
     };
   }
@@ -227,7 +248,6 @@ export class RedNodos3D {
     rssi: number,
     esRespaldo: boolean
   ): void {
-    // Curvatura suave con elevación intermedia para visibilidad táctica
     const distancia = origen.distanceTo(destino);
     const mid = new THREE.Vector3().addVectors(origen, destino).multiplyScalar(0.5);
     mid.y += Math.min(distancia * 0.14, 8.5);
@@ -235,7 +255,6 @@ export class RedNodos3D {
     const curva = new THREE.QuadraticBezierCurve3(origen, mid, destino);
     const puntos = curva.getPoints(24);
     const geo = new THREE.BufferGeometry().setFromPoints(puntos);
-
     const colorHex = this.determinarColorRssi(rssi);
 
     const mat = esRespaldo
@@ -258,31 +277,27 @@ export class RedNodos3D {
     if (esRespaldo) linea.computeLineDistances();
     this.grupo.add(linea);
 
-    this.enlaces.push({
-      hijoId,
-      padreId,
-      esRespaldo,
-      origen,
-      destino,
-      linea,
-      curva,
-      rssi
-    });
+    this.enlaces.push({ hijoId, padreId, esRespaldo, origen, destino, linea, curva, rssi });
   }
 
-  private determinarColorEstado(estado: string): number {
-    switch (estado) {
-      case 'AlertaIncendio': return 0xff2e43; // Rojo carmesí
-      case 'DeepSleep': return 0x3aa0ff;     // Azul reposo
-      case 'PerdidaSincronia': return 0xffb84d; // Ámbar
-      default: return 0x00f0b5;              // Cian/Esmeralda activo
+  /** Color de halo y baliza segun telemetria viva: rojo MQ-2, ambar deficit hidrico, esmeralda/cian optimo. */
+  private determinarColorTelemetria(nodo: Nodo): number {
+    if (nodo.estado === 'AlertaIncendio' || (nodo.ultimaLectura && nodo.ultimaLectura.gasHumoPpm >= 120)) {
+      return 0xdc2626; // Rojo alerta MQ-2
     }
+    if (nodo.estado === 'PerdidaSincronia' || (nodo.ultimaLectura && nodo.ultimaLectura.humedadSueloPct < 36.0)) {
+      return 0xd97706; // Ambar deficit hidrico
+    }
+    if (nodo.estado === 'DeepSleep') {
+      return 0x38bdf8; // Cian tecnico reposo
+    }
+    return 0x10b981; // Esmeralda optimo
   }
 
   private determinarColorRssi(rssi: number): number {
-    if (rssi >= -70) return 0x00f0b5; // Fuerte: cian
-    if (rssi >= -80) return 0xffb84d; // Medio: ámbar
-    return 0xff4757;                 // Débil: rojo
+    if (rssi >= -70) return 0x10b981;
+    if (rssi >= -80) return 0xd97706;
+    return 0xdc2626;
   }
 
   private actualizarEstados(nodos: Nodo[]): void {
@@ -290,45 +305,33 @@ export class RedNodos3D {
       const visual = this.visualNodos.get(nodo.id);
       if (!visual) continue;
       visual.nodo = nodo;
-      const c = this.determinarColorEstado(nodo.estado);
+      const c = this.determinarColorTelemetria(nodo);
       (visual.led.material as THREE.MeshBasicMaterial).color.setHex(c);
+      (visual.haloTelemetria.material as THREE.MeshBasicMaterial).color.setHex(c);
       visual.luz.color.setHex(c);
     }
   }
 
-  /**
-   * Resalta el nodo seleccionado con su halo táctico.
-   */
   setSeleccion(nodoId: number | null): void {
     for (const [id, visual] of this.visualNodos.entries()) {
       const mat = visual.anilloSeleccion.material as THREE.MeshBasicMaterial;
-      mat.opacity = id === nodoId ? 0.9 : 0.0;
+      mat.opacity = id === nodoId ? 0.92 : 0.0;
     }
   }
 
-  /**
-   * Dispara la animación secuencial de slots TDMA de la red en cascada:
-   * Slot 1 (Nivel 3) -> Slot 2 (Nivel 2) -> Slot 3 (Nivel 1 -> GW).
-   */
   iniciarCicloCascada(tiempoActual: number): void {
-    this.tSimulacionInicio = tiempoActual;
-    this.animandoCiclo = true;
-
-    // Generar pulsos luminosos agrupados por niveles
     for (const enlace of this.enlaces) {
       if (enlace.esRespaldo) continue;
-
       const visualHijo = this.visualNodos.get(enlace.hijoId);
       if (!visualHijo) continue;
 
-      const nivel = visualHijo.nodo.nivelCascada; // 3, 2, o 1
-      // Nivel 3 transmite en slot 1, Nivel 2 en slot 2, Nivel 1 en slot 3
-      const slotIndex = 3 - nivel; // 0, 1, 2
+      const nivel = visualHijo.nodo.nivelCascada;
+      const slotIndex = Math.max(0, 3 - nivel);
       const slotStart = tiempoActual + slotIndex * ((SLOT_MS + SLOT_GAP_MS) / 1000);
 
       const matSprite = new THREE.SpriteMaterial({
         map: this.texturaSprite,
-        color: 0x00f0b5,
+        color: 0x10b981,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
@@ -348,9 +351,6 @@ export class RedNodos3D {
     }
   }
 
-  /**
-   * Genera onda expansiva pulsante en el nodo afectado por alerta MQ-2.
-   */
   dispararOndaIncendio(codigoNodo: string, tiempoActual: number): void {
     let targetVisual: VisualNodo | undefined;
     for (const v of this.visualNodos.values()) {
@@ -362,12 +362,10 @@ export class RedNodos3D {
     if (!targetVisual) return;
 
     const pos = targetVisual.posicion.clone().add(new THREE.Vector3(0, 0.4, 0));
-
-    // Anillo de choque expansivo
     const geo = new THREE.RingGeometry(0.5, 1.2, 32);
     geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xff2e43,
+      color: 0xdc2626,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.9,
@@ -377,12 +375,11 @@ export class RedNodos3D {
     anillo.position.copy(pos);
     this.grupo.add(anillo);
 
-    // Humo / calor perimetral
     const humos: THREE.Sprite[] = [];
     for (let i = 0; i < 5; i++) {
       const matHumo = new THREE.SpriteMaterial({
         map: this.texturaSprite,
-        color: 0xff4757,
+        color: 0xdc2626,
         transparent: true,
         opacity: 0.7,
         blending: THREE.AdditiveBlending,
@@ -395,29 +392,31 @@ export class RedNodos3D {
       humos.push(s);
     }
 
-    this.ondasIncendio.push({
-      origen: pos,
-      anillo,
-      humoSprites: humos,
-      tInicio: tiempoActual
-    });
+    this.ondasIncendio.push({ origen: pos, anillo, humoSprites: humos, tInicio: tiempoActual });
   }
 
-  /**
-   * Animación continua por fotograma (render loop).
-   */
   actualizar(tiempoSegundos: number): void {
-    // 1. Titileo de LEDs según estado (Alerta = parpadeo rápido)
+    // 1. Latido del anillo halo en el suelo + LED segun telemetria viva
     for (const visual of this.visualNodos.values()) {
-      if (visual.nodo.estado === 'AlertaIncendio') {
-        const parpadeo = Math.sin(tiempoSegundos * 12.0) > 0 ? 3.5 : 0.4;
-        visual.luz.intensity = parpadeo;
+      const enAlarma = visual.nodo.estado === 'AlertaIncendio' || (visual.nodo.ultimaLectura?.gasHumoPpm ?? 0) >= 120;
+      const enDeficit = (visual.nodo.ultimaLectura?.humedadSueloPct ?? 45) < 36.0;
+      const freq = enAlarma ? 9.0 : enDeficit ? 4.2 : 2.2;
+      const pulso = 0.5 + 0.5 * Math.sin(tiempoSegundos * freq + visual.nodo.id);
+
+      const scaleHalo = enAlarma ? 1.0 + pulso * 0.65 : 0.92 + pulso * 0.28;
+      visual.haloTelemetria.scale.set(scaleHalo, scaleHalo, 1);
+      (visual.haloTelemetria.material as THREE.MeshBasicMaterial).opacity = enAlarma
+        ? 0.45 + pulso * 0.5
+        : 0.32 + pulso * 0.38;
+
+      if (enAlarma) {
+        visual.luz.intensity = Math.sin(tiempoSegundos * 12.0) > 0 ? 3.5 : 0.4;
       } else {
-        visual.luz.intensity = 1.8 + 0.4 * Math.sin(tiempoSegundos * 3.0 + visual.nodo.id);
+        visual.luz.intensity = 1.6 + 0.45 * pulso;
       }
     }
 
-    // 2. Animar pulsos de transmisión cascada
+    // 2. Animar pulsos cascada
     for (let i = this.pulsos.length - 1; i >= 0; i--) {
       const p = this.pulsos[i];
       const elapsed = tiempoSegundos - p.tInicio;
@@ -436,8 +435,7 @@ export class RedNodos3D {
       } else {
         const pt = p.curva.getPoint(progreso);
         p.sprite.position.copy(pt);
-        const mat = p.sprite.material as THREE.SpriteMaterial;
-        mat.opacity = Math.sin(progreso * Math.PI) * 0.95;
+        (p.sprite.material as THREE.SpriteMaterial).opacity = Math.sin(progreso * Math.PI) * 0.95;
       }
     }
 
@@ -445,7 +443,7 @@ export class RedNodos3D {
     for (let i = this.ondasIncendio.length - 1; i >= 0; i--) {
       const onda = this.ondasIncendio[i];
       const elapsed = tiempoSegundos - onda.tInicio;
-      const duracion = 5.0; // 5 segundos de onda
+      const duracion = 5.0;
       if (elapsed > duracion) {
         this.grupo.remove(onda.anillo);
         onda.anillo.geometry.dispose();
@@ -459,8 +457,6 @@ export class RedNodos3D {
         const radio = 2.0 + tNorm * 38.0;
         onda.anillo.scale.set(radio, radio, radio);
         (onda.anillo.material as THREE.MeshBasicMaterial).opacity = (1.0 - tNorm) * 0.85;
-
-        // Humo elevándose
         for (const s of onda.humoSprites) {
           s.position.y += 0.04;
           s.scale.multiplyScalar(1.006);

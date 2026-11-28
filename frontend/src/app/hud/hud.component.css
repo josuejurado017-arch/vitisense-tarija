@@ -119,6 +119,47 @@
   color: #10B981;
 }
 
+.estate-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+}
+
+.estate-select {
+  background: #161D24;
+  border: 1px solid #303D4A;
+  color: #E8EDF2;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+  max-width: 230px;
+}
+.estate-select:hover,
+.estate-select:focus {
+  border-color: #10B981;
+}
+
+.btn-new-estate {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #10B981;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.64rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-new-estate:hover {
+  background: rgba(16, 185, 129, 0.24);
+  color: #ECFDF5;
+}
+
 .badge-status.alert {
   background: rgba(220, 38, 38, 0.12);
   border-color: rgba(220, 38, 38, 0.45);
@@ -513,6 +554,33 @@
   color: #A7F3D0;
 }
 
+.metric-box-full {
+  grid-column: 1 / -1;
+}
+
+.rain-metric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rain-metric-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m-val.rain-active {
+  color: #38BDF8;
+}
+
+.rain-pill {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7DD3FC;
+}
+
 .edge-status-strip {
   display: flex;
   align-items: center;
@@ -744,6 +812,56 @@
 .insumo-bar { height: 5px; background: #0F1419; border-radius: 3px; overflow: hidden; }
 .bar-fill { height: 100%; background: #10B981; }
 .insumo-low .bar-fill { background: #DC2626; }
+.insumo-restock-row { display: flex; justify-content: flex-end; margin-top: 2px; }
+.btn-restock {
+  background: #141B22;
+  border: 1px solid #2D3B48;
+  color: #CBD5E1;
+  border-radius: 5px;
+  padding: 4px 9px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+.btn-restock:hover { border-color: #10B981; color: #10B981; }
+.btn-restock.btn-restock-urgent {
+  background: rgba(217, 119, 6, 0.14);
+  border-color: rgba(217, 119, 6, 0.7);
+  color: #FBBF24;
+}
+.btn-restock.btn-restock-urgent:hover { background: rgba(217, 119, 6, 0.24); color: #FDE68A; }
+.restock-inline-box {
+  background: #131A20;
+  border: 1px solid #26303A;
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.restock-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.restock-field { display: flex; flex-direction: column; gap: 3px; }
+.restock-field span {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.56rem;
+  color: #8E9BA8;
+  letter-spacing: 0.04em;
+}
+.restock-input {
+  width: 100%;
+  background: #0F1419;
+  border: 1px solid #303D4A;
+  border-radius: 5px;
+  padding: 5px 7px;
+  color: #E8EDF2;
+  font-size: 0.74rem;
+  outline: none;
+}
+.restock-input:focus { border-color: #10B981; }
+.restock-actions { display: flex; align-items: center; gap: 6px; }
+.btn-restock-confirm { padding: 5px 10px; font-size: 0.64rem; flex: 1; }
 
 .lotes-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .lote-card { background: #1C252E; border: 1px solid #26303A; border-radius: 8px; padding: 14px; }
@@ -848,6 +966,24 @@
 
   .topbar-row-nav {
     padding-top: 6px;
+  }
+
+  .brand-cluster {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: space-between;
+  }
+
+  .estate-switcher {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .estate-select {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
   }
 
   .nav-btn {

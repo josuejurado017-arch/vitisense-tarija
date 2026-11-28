@@ -3,9 +3,9 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
 import { I18nService } from './i18n.service';
-import { claveParcelaDeNodo, layoutDeParcela } from './layout';
+import { parcelaIdDeNodo, parsePoligono } from './layout';
 import {
-  Alerta, AnalisisIaResponse, BenchmarkIaResponse, CapaCalor, GatewayDispositivo,
+  Alerta, AnalisisIaResponse, BenchmarkIaResponse, CapaCalor, CrearFincaDto, FincaVinedo, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreate, Lote, LoteUpsert, Nodo, NodoUpsert,
   Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, TicketSoporteHardware, Toast, Vista,
 } from './models';
@@ -28,6 +28,15 @@ export class VitiStore {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   private readonly i18n = inject(I18nService);
+
+  // --- Estado Multi-Finca ---------------------------------------------------
+  readonly fincas = signal<FincaVinedo[]>([]);
+  readonly fincaActivaId = signal<number | null>(null);
+  readonly fincaActiva = computed(() => {
+    const list = this.fincas();
+    const id = this.fincaActivaId();
+    return list.find(f => f.id === id) ?? list[0] ?? null;
+  });
 
   // --- Estado de datos ------------------------------------------------------
   readonly nodos = signal<Nodo[]>([]);
@@ -59,6 +68,7 @@ export class VitiStore {
   readonly cascadaTick = signal(0);
   readonly incendioTick = signal<{ codigo: string; n: number } | null>(null);
   readonly resetCamaraTick = signal(0);
+  readonly cambiarFincaTick = signal(0);
 
   // --- Derivados ------------------------------------------------------------
   readonly nodoSeleccionado = computed(() => this.nodos().find(n => n.id === this.nodoSeleccionadoId()) ?? null);
@@ -72,6 +82,8 @@ export class VitiStore {
   })));
   readonly valorInventarioBob = computed(() =>
     this.insumos().reduce((acc, i) => acc + i.stockActual * i.costoUnitarioBob, 0));
+  readonly gastoLaboresBob = computed(() =>
+    this.labores().reduce((acc, l) => acc + (l.costoTotalBob || 0), 0));
   readonly insumosCriticos = computed(() => this.insumos().filter(i => i.stockActual <= i.stockMinimo));
   readonly ordenesPendientes = computed(() => this.ordenes().filter(o => o.estado !== 'Completada'));
   readonly ordenesCompletadas = computed(() => this.ordenes().filter(o => o.estado === 'Completada'));
@@ -79,9 +91,15 @@ export class VitiStore {
 
   readonly humedadParcelas = computed<HumedadParcela[]>(() => {
     const nodos = this.nodosCampo();
-    return this.parcelas().map(parcela => {
-      const clave = layoutDeParcela(parcela.nombre)?.clave;
-      const propios = nodos.filter(n => n.ultimaLectura && claveParcelaDeNodo(n) === clave);
+    const finca = this.fincaActiva();
+    const parcelas = this.parcelas();
+    const perfil = finca?.perfilTopografico ?? 'PoligonoQuebrada';
+    const poly = parsePoligono(finca?.verticesPoligonoJson, perfil);
+
+    return parcelas.map(parcela => {
+      const propios = nodos.filter(
+        n => n.ultimaLectura && parcelaIdDeNodo(n, parcelas, poly, perfil) === parcela.id
+      );
       const humedadPct = propios.length
         ? propios.reduce((a, n) => a + n.ultimaLectura!.humedadSueloPct, 0) / propios.length
         : null;
@@ -99,26 +117,21 @@ export class VitiStore {
   private toastSeq = 0;
   private pollHandle: ReturnType<typeof setInterval> | null = null;
 
-  // --- Carga ----------------------------------------------------------------
+  // --- Carga y Cambio Multi-Finca -------------------------------------------
   async cargarTodo(): Promise<void> {
+    if (!this.auth.isAuthenticated()) return;
     try {
-      const lang = this.i18n.lang();
-      const [
-        nodos, gateways, kpis, parcelas, operarios, insumos,
-        labores, lotes, ordenes, log, alertas, ia, bench, tickets
-      ] = await Promise.all([
-        this.api.nodos(), this.api.gateways(), this.api.kpis(), this.api.parcelas(),
-        this.api.operarios(), this.api.insumos(), this.api.labores(), this.api.lotes(),
-        this.api.ordenes(), this.api.logPaquetes(), this.api.alertas(),
-        this.api.analisisIa(lang), this.api.benchmarkIa(lang),
-        this.auth.canReportSupport() ? this.api.ticketsSoporte() : Promise.resolve([])
-      ]);
-      this.nodos.set(nodos); this.gateways.set(gateways); this.kpis.set(kpis);
-      this.parcelas.set(parcelas); this.operarios.set(operarios); this.insumos.set(insumos);
-      this.labores.set(labores); this.lotes.set(lotes); this.ordenes.set(ordenes);
-      this.logPaquetes.set(log); this.alertas.set(alertas);
-      this.analisisIa.set(ia); this.benchmarkIa.set(bench);
-      this.ticketsSoporte.set(tickets);
+      const fincas = await this.api.fincas();
+      if (!this.auth.isAuthenticated()) return;
+      this.fincas.set(fincas);
+
+      let fId = this.fincaActivaId();
+      if (!fId || !fincas.some(f => f.id === fId)) {
+        fId = fincas[0]?.id ?? null;
+        this.fincaActivaId.set(fId);
+      }
+
+      await this.cargarDatosDeFinca(fId);
 
       // Vista inicial comercial segun rol B2B
       if (this.auth.isOperario()) {
@@ -136,11 +149,65 @@ export class VitiStore {
     }
   }
 
+  async seleccionarFinca(fincaId: number): Promise<void> {
+    if (this.fincaActivaId() === fincaId) return;
+    this.cerrarSeleccion();
+    this.fincaActivaId.set(fincaId);
+    try {
+      await this.cargarDatosDeFinca(fincaId);
+      this.cambiarFincaTick.update(v => v + 1);
+      const finca = this.fincaActiva();
+      if (finca) {
+        this.toast('ok', finca.nombre, `${finca.ubicacionTarija} · ${finca.superficieHa} ha · ${finca.gatewayAsignado}`);
+      }
+    } catch (e) {
+      this.toast('error', 'Error cambiando de finca', this.mensajeError(e));
+    }
+  }
+
+  async crearFinca(dto: CrearFincaDto): Promise<boolean> {
+    try {
+      const r = await this.api.crearFinca(dto);
+      const fincas = await this.api.fincas();
+      this.fincas.set(fincas);
+      this.cerrarSeleccion();
+      this.fincaActivaId.set(r.finca.id);
+      await this.cargarDatosDeFinca(r.finca.id);
+      this.cambiarFincaTick.update(v => v + 1);
+      this.toast('ok', r.finca.nombre, r.mensaje);
+      return true;
+    } catch (e) {
+      this.toast('error', 'No se pudo registrar la finca', this.mensajeError(e));
+      return false;
+    }
+  }
+
+  private async cargarDatosDeFinca(fincaId: number | null): Promise<void> {
+    const lang = this.i18n.lang();
+    const [
+      nodos, gateways, kpis, parcelas, operarios, insumos,
+      labores, lotes, ordenes, log, alertas, ia, bench, tickets
+    ] = await Promise.all([
+      this.api.nodos(fincaId), this.api.gateways(), this.api.kpis(fincaId), this.api.parcelas(fincaId),
+      this.api.operarios(), this.api.insumos(), this.api.labores(fincaId), this.api.lotes(fincaId),
+      this.api.ordenes(fincaId), this.api.logPaquetes(40, fincaId), this.api.alertas(fincaId),
+      this.api.analisisIa(lang, fincaId), this.api.benchmarkIa(lang, fincaId),
+      this.auth.canReportSupport() ? this.api.ticketsSoporte() : Promise.resolve([])
+    ]);
+    this.nodos.set(nodos); this.gateways.set(gateways); this.kpis.set(kpis);
+    this.parcelas.set(parcelas); this.operarios.set(operarios); this.insumos.set(insumos);
+    this.labores.set(labores); this.lotes.set(lotes); this.ordenes.set(ordenes);
+    this.logPaquetes.set(log); this.alertas.set(alertas);
+    this.analisisIa.set(ia); this.benchmarkIa.set(bench);
+    this.ticketsSoporte.set(tickets);
+  }
+
   async refrescarTelemetria(): Promise<void> {
     try {
+      const fId = this.fincaActivaId();
       const [nodos, gateways, kpis, log, alertas, ordenes, tickets] = await Promise.all([
-        this.api.nodos(), this.api.gateways(), this.api.kpis(),
-        this.api.logPaquetes(), this.api.alertas(), this.api.ordenes(),
+        this.api.nodos(fId), this.api.gateways(), this.api.kpis(fId),
+        this.api.logPaquetes(40, fId), this.api.alertas(fId), this.api.ordenes(fId),
         this.auth.canReportSupport() ? this.api.ticketsSoporte() : Promise.resolve([])
       ]);
       this.nodos.set(nodos); this.gateways.set(gateways); this.kpis.set(kpis);
@@ -155,7 +222,8 @@ export class VitiStore {
   async refrescarIa(): Promise<void> {
     try {
       const lang = this.i18n.lang();
-      const [ia, bench] = await Promise.all([this.api.analisisIa(lang), this.api.benchmarkIa(lang)]);
+      const fId = this.fincaActivaId();
+      const [ia, bench] = await Promise.all([this.api.analisisIa(lang, fId), this.api.benchmarkIa(lang, fId)]);
       this.analisisIa.set(ia);
       this.benchmarkIa.set(bench);
     } catch (e) {
@@ -205,11 +273,12 @@ export class VitiStore {
     this.cascadaTick.update(v => v + 1);
     const nivelesActivos = new Set(this.nodosCampo().map(n => n.nivelCascada)).size;
     const duracionAnim = nivelesActivos * (SLOT_MS + SLOT_GAP_MS) + 900;
+    const gwCode = this.fincaActiva()?.gatewayAsignado ?? 'GW-01';
     try {
-      await Promise.all([this.api.ejecutarCiclo(), this.esperar(duracionAnim)]);
+      await Promise.all([this.api.ejecutarCiclo(this.fincaActivaId()), this.esperar(duracionAnim)]);
       await this.refrescarTelemetria();
       void this.refrescarIa();
-      this.toast('ok', 'Ciclo cascada completado', `GW-01 recibio ${this.nodosCampo().length} tramas agregadas (12 B c/u).`);
+      this.toast('ok', 'Ciclo cascada completado', `${gwCode} recibio ${this.nodosCampo().length} tramas agregadas (12 B c/u).`);
     } catch (e) {
       this.toast('error', 'Fallo en ciclo cascada', this.mensajeError(e));
     } finally {
@@ -223,7 +292,8 @@ export class VitiStore {
       await this.api.dispararIncendio(codigo);
       this.incendioTick.update(v => ({ codigo, n: (v?.n ?? 0) + 1 }));
       await this.refrescarTelemetria();
-      this.toast('error', `ALERTA MQ-2 · ${codigo}`, 'Flooding fuera de ciclo recibido por GW-01. Onda perimetral activa.');
+      const gwCode = this.fincaActiva()?.gatewayAsignado ?? 'GW-01';
+      this.toast('error', `ALERTA MQ-2 · ${codigo}`, `Flooding fuera de ciclo recibido por ${gwCode}. Onda perimetral activa.`);
     } catch (e) {
       this.toast('error', 'No se pudo disparar la alerta', this.mensajeError(e));
     }
@@ -280,6 +350,7 @@ export class VitiStore {
             temperaturaAmbienteC: 24.1,
             humedadAmbientePct: 41.0,
             gasHumoPpm: n.tieneSensorHumoMq2 ? 15.0 : 0,
+            lluviaMm: 0.0,
             voltajeBateria: 3.92,
             porcentajeBateria: n.porcentajeBateria,
             rssiDbm: n.rssiDbm,
@@ -298,10 +369,11 @@ export class VitiStore {
 
   async guardarNodo(n: NodoUpsert): Promise<boolean> {
     try {
-      if (n.id) await this.api.actualizarNodo(n.id, n);
-      else await this.api.crearNodo(n);
+      const payload: NodoUpsert = { ...n, fincaId: n.fincaId ?? this.fincaActivaId() ?? 1 };
+      if (payload.id) await this.api.actualizarNodo(payload.id, payload);
+      else await this.api.crearNodo(payload);
       await this.refrescarTelemetria();
-      this.toast('ok', n.id ? 'Nodo actualizado' : 'Nodo registrado', `${n.codigoNodo} · Nivel ${n.nivelCascada}`);
+      this.toast('ok', payload.id ? 'Nodo actualizado' : 'Nodo registrado', `${payload.codigoNodo} · Nivel ${payload.nivelCascada}`);
       return true;
     } catch (e) {
       this.toast('error', 'Error guardando nodo', this.mensajeError(e));
@@ -333,9 +405,10 @@ export class VitiStore {
 
   async completarOrden(orden: OrdenTrabajo, horasReales?: number, cantidadUsada?: number, notas?: string): Promise<boolean> {
     try {
+      const fId = this.fincaActivaId();
       const r = await this.api.completarOrden(orden.id, { horasReales, cantidadUsada, notasOperario: notas });
       const [ordenes, labores, insumos] = await Promise.all([
-        this.api.ordenes(), this.api.labores(), this.api.insumos()
+        this.api.ordenes(fId), this.api.labores(fId), this.api.insumos()
       ]);
       this.ordenes.set(ordenes); this.labores.set(labores); this.insumos.set(insumos);
       await this.refrescarTelemetria();
@@ -354,8 +427,11 @@ export class VitiStore {
   // --- Control interno ------------------------------------------------------
   async registrarLabor(l: LaborCreate): Promise<boolean> {
     try {
+      const fId = this.fincaActivaId();
       const r = await this.api.crearLabor(l);
-      const [insumos, labores, kpis] = await Promise.all([this.api.insumos(), this.api.labores(), this.api.kpis()]);
+      const [insumos, labores, kpis] = await Promise.all([
+        this.api.insumos(), this.api.labores(fId), this.api.kpis(fId)
+      ]);
       this.insumos.set(insumos); this.labores.set(labores); this.kpis.set(kpis);
       await this.refrescarTelemetria();
       void this.refrescarIa();
@@ -371,10 +447,18 @@ export class VitiStore {
 
   async guardarInsumo(i: Omit<Insumo, 'id'> & { id?: number }): Promise<boolean> {
     try {
-      if (i.id) await this.api.actualizarInsumo(i as Insumo);
-      else await this.api.crearInsumo(i);
-      this.insumos.set(await this.api.insumos());
-      this.toast('ok', i.id ? 'Insumo actualizado' : 'Insumo registrado', i.nombre);
+      const fId = this.fincaActivaId();
+      const guardado = i.id
+        ? await this.api.actualizarInsumo(i as Insumo)
+        : await this.api.crearInsumo(i);
+      const [insumos, kpis] = await Promise.all([this.api.insumos(), this.api.kpis(fId)]);
+      this.insumos.set(insumos);
+      this.kpis.set(kpis);
+      this.toast(
+        'ok',
+        i.id ? 'Insumo actualizado' : 'Insumo registrado',
+        `${guardado.nombre} (${guardado.stockActual} ${guardado.unidad})`
+      );
       return true;
     } catch (e) {
       this.toast('error', 'No se pudo guardar el insumo', this.mensajeError(e));
@@ -382,10 +466,38 @@ export class VitiStore {
     }
   }
 
+  async reponerInsumo(
+    insumo: Insumo,
+    cantidadAgregada: number,
+    nuevoCostoUnitarioBs?: number | null
+  ): Promise<boolean> {
+    try {
+      const fId = this.fincaActivaId();
+      const payload: { cantidadAgregada: number; nuevoCostoUnitarioBs?: number } = {
+        cantidadAgregada
+      };
+      if (nuevoCostoUnitarioBs !== null && nuevoCostoUnitarioBs !== undefined && !Number.isNaN(nuevoCostoUnitarioBs)) {
+        payload.nuevoCostoUnitarioBs = nuevoCostoUnitarioBs;
+      }
+      const res = await this.api.reponerInsumo(insumo.id, payload);
+      const [insumos, kpis] = await Promise.all([this.api.insumos(), this.api.kpis(fId)]);
+      this.insumos.set(insumos);
+      this.kpis.set(kpis);
+      this.toast('ok', 'Stock repuesto', res.mensaje);
+      return true;
+    } catch (e) {
+      this.toast('error', 'No se pudo reponer el stock', this.mensajeError(e));
+      return false;
+    }
+  }
+
   async eliminarInsumo(i: Insumo): Promise<void> {
     try {
+      const fId = this.fincaActivaId();
       await this.api.eliminarInsumo(i.id);
-      this.insumos.set(await this.api.insumos());
+      const [insumos, kpis] = await Promise.all([this.api.insumos(), this.api.kpis(fId)]);
+      this.insumos.set(insumos);
+      this.kpis.set(kpis);
       this.toast('warn', 'Insumo eliminado', i.nombre);
     } catch (e) {
       this.toast('error', 'No se pudo eliminar', this.mensajeError(e));
@@ -394,9 +506,10 @@ export class VitiStore {
 
   async guardarLote(l: LoteUpsert): Promise<boolean> {
     try {
+      const fId = this.fincaActivaId();
       if (l.id) await this.api.actualizarLote(l.id, l);
       else await this.api.crearLote(l);
-      const [lotes, kpis] = await Promise.all([this.api.lotes(), this.api.kpis()]);
+      const [lotes, kpis] = await Promise.all([this.api.lotes(fId), this.api.kpis(fId)]);
       this.lotes.set(lotes);
       this.kpis.set(kpis);
       void this.refrescarIa();
@@ -410,8 +523,9 @@ export class VitiStore {
 
   async eliminarLote(l: Lote): Promise<void> {
     try {
+      const fId = this.fincaActivaId();
       await this.api.eliminarLote(l.id);
-      const [lotes, kpis] = await Promise.all([this.api.lotes(), this.api.kpis()]);
+      const [lotes, kpis] = await Promise.all([this.api.lotes(fId), this.api.kpis(fId)]);
       this.lotes.set(lotes);
       this.kpis.set(kpis);
       void this.refrescarIa();
@@ -435,8 +549,9 @@ export class VitiStore {
 
   async actualizarUmbralParcela(parcela: Parcela, umbralHumedadMinPct: number): Promise<boolean> {
     try {
+      const fId = this.fincaActivaId();
       const r = await this.api.actualizarUmbralParcela(parcela.id, umbralHumedadMinPct);
-      const [parcelas, kpis] = await Promise.all([this.api.parcelas(), this.api.kpis()]);
+      const [parcelas, kpis] = await Promise.all([this.api.parcelas(fId), this.api.kpis(fId)]);
       this.parcelas.set(parcelas);
       this.kpis.set(kpis);
       void this.refrescarIa();
@@ -486,10 +601,41 @@ export class VitiStore {
 
   private mensajeError(e: unknown): string {
     if (e instanceof HttpErrorResponse) {
-      if (e.status === 0) return 'Sin conexion con la API VitiSense.';
-      return (e.error && typeof e.error === 'object' && 'mensaje' in e.error)
-        ? String(e.error.mensaje)
-        : `HTTP ${e.status} ${e.statusText}`;
+      const body = e.error;
+      if (body && typeof body === 'object') {
+        const obj = body as Record<string, unknown>;
+        if (typeof obj['mensaje'] === 'string' && obj['mensaje'].trim()) {
+          return obj['mensaje'].trim();
+        }
+        if (typeof obj['message'] === 'string' && obj['message'].trim()) {
+          return obj['message'].trim();
+        }
+        if (obj['errors'] && typeof obj['errors'] === 'object') {
+          const detalles = Object.entries(obj['errors'] as Record<string, unknown>)
+            .flatMap(([campo, vals]) => Array.isArray(vals) ? vals.map(v => `${campo}: ${v}`) : [`${campo}: ${vals}`]);
+          if (detalles.length > 0) return detalles.join(' | ');
+        }
+        if (typeof obj['detail'] === 'string' && obj['detail'].trim()) {
+          return obj['detail'].trim();
+        }
+        if (typeof obj['title'] === 'string' && obj['title'].trim()) {
+          return `${obj['title'].trim()} (HTTP ${e.status})`;
+        }
+      }
+      if (typeof body === 'string' && body.trim()) {
+        const clean = body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (clean) return clean.slice(0, 220);
+      }
+      if (e.status === 403) {
+        return 'Acceso denegado (HTTP 403): su rol no tiene permiso para esta operacion.';
+      }
+      if (e.status === 401) {
+        return 'Sesion expirada o no autorizada (HTTP 401). Vuelva a iniciar sesion.';
+      }
+      if (e.status === 0) {
+        return `No se pudo conectar con la API VitiSense (${e.statusText || 'HTTP 0'}). Verifique que el servidor backend este activo.`;
+      }
+      return `HTTP ${e.status} ${e.statusText || 'Error del servidor'}`.trim();
     }
     return e instanceof Error ? e.message : String(e);
   }

@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
-  Alerta, AnalisisIaResponse, BenchmarkIaResponse, GatewayDiagnostico, GatewayDispositivo,
+  Alerta, AnalisisIaResponse, BenchmarkIaResponse, CrearFincaDto, FincaVinedo, GatewayDiagnostico, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreada, LaborCreate, Lectura, Lote, LoteUpsert,
   Nodo, NodoDetalle, NodoUpsert, Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, TicketSoporteHardware,
 } from './models';
@@ -17,20 +17,29 @@ export class ApiService {
     return firstValueFrom(this.http.get<T>(`${this.base}${url}`));
   }
 
-  private send<T>(method: 'POST' | 'PUT' | 'DELETE', url: string, body?: unknown): Promise<T> {
+  private send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown): Promise<T> {
     return firstValueFrom(this.http.request<T>(method, `${this.base}${url}`, { body }));
   }
 
+  private qFinca(fincaId?: number | null, prefix: '?' | '&' = '?'): string {
+    return fincaId && fincaId > 0 ? `${prefix}fincaId=${fincaId}` : '';
+  }
+
+  // Multi-Finca / Vinedos
+  fincas = () => this.get<FincaVinedo[]>('/fincas');
+  crearFinca = (dto: CrearFincaDto) => this.send<{ mensaje: string; finca: FincaVinedo }>('POST', '/fincas', dto);
+
   // Red ESP-NOW & Nodos CRUD
-  nodos = () => this.get<Nodo[]>('/nodos');
+  nodos = (fincaId?: number | null) => this.get<Nodo[]>(`/nodos${this.qFinca(fincaId)}`);
   nodo = (id: number) => this.get<NodoDetalle>(`/nodos/${id}`);
   crearNodo = (n: NodoUpsert) => this.send<Nodo>('POST', '/nodos', n);
   actualizarNodo = (id: number, n: NodoUpsert) => this.send<Nodo>('PUT', `/nodos/${id}`, n);
   eliminarNodo = (id: number) => this.send<{ mensaje: string }>('DELETE', `/nodos/${id}`);
   lecturasNodo = (id: number, limite = 30) => this.get<Lectura[]>(`/nodos/${id}/lecturas?limite=${limite}`);
-  logPaquetes = (limite = 40) => this.get<PaqueteLog[]>(`/gateway/log-paquetes?limite=${limite}`);
+  logPaquetes = (limite = 40, fincaId?: number | null) =>
+    this.get<PaqueteLog[]>(`/gateway/log-paquetes?limite=${limite}${this.qFinca(fincaId, '&')}`);
   ingestaLoteOffline = (payload: unknown) => this.send<{ mensaje: string; lecturasIngestadas: number; duplicadasOmitidas: number }>('POST', '/gateway/ingesta-lote-offline', payload);
-  ejecutarCiclo = () => this.send<unknown>('POST', '/simulador/ejecutar-ciclo');
+  ejecutarCiclo = (fincaId?: number | null) => this.send<unknown>('POST', `/simulador/ejecutar-ciclo${this.qFinca(fincaId)}`);
   dispararIncendio = (codigo: string) =>
     this.send<{ mensaje: string }>('POST', `/simulador/disparar-incendio-perimetro?codigoNodo=${encodeURIComponent(codigo)}`);
 
@@ -43,13 +52,15 @@ export class ApiService {
   eliminarGateway = (id: number) => this.send<{ mensaje: string }>('DELETE', `/gateways/${id}`);
 
   // IA Agronomica & Evidencia Comparativa
-  analisisIa = (lang = 'es') => this.get<AnalisisIaResponse>(`/ia/analisis-actual?lang=${lang}`);
-  benchmarkIa = (lang = 'es') => this.get<BenchmarkIaResponse>(`/ia/benchmark?lang=${lang}`);
+  analisisIa = (lang = 'es', fincaId?: number | null) =>
+    this.get<AnalisisIaResponse>(`/ia/analisis-actual?lang=${lang}${this.qFinca(fincaId, '&')}`);
+  benchmarkIa = (lang = 'es', fincaId?: number | null) =>
+    this.get<BenchmarkIaResponse>(`/ia/benchmark?lang=${lang}${this.qFinca(fincaId, '&')}`);
   decidirRecomendacionIa = (id: number, body: { aprobar: boolean; matriculaFirma?: string; comentario?: string }) =>
     this.send<{ mensaje: string }>('POST', `/ia/recomendaciones/${id}/decidir`, body);
 
   // Ordenes de Trabajo (Operarios de Campo)
-  ordenes = () => this.get<OrdenTrabajo[]>('/ordenes');
+  ordenes = (fincaId?: number | null) => this.get<OrdenTrabajo[]>(`/ordenes${this.qFinca(fincaId)}`);
   crearOrden = (o: unknown) => this.send<OrdenTrabajo>('POST', '/ordenes', o);
   completarOrden = (id: number, body?: { horasReales?: number; cantidadUsada?: number; notasOperario?: string }) =>
     this.send<{ mensaje: string; costoTotalBob: number }>('POST', `/ordenes/${id}/completar`, body ?? {});
@@ -62,12 +73,13 @@ export class ApiService {
     this.send<{ mensaje: string; ticket: TicketSoporteHardware }>('PUT', `/soporte/tickets/${id}/resolver`, { notasResolucion });
 
   // Dashboard / alertas
-  kpis = () => this.get<Kpis>('/dashboard/kpis-gerenciales');
-  alertas = () => this.get<Alerta[]>('/dashboard/alertas-recientes?soloActivas=true');
+  kpis = (fincaId?: number | null) => this.get<Kpis>(`/dashboard/kpis-gerenciales${this.qFinca(fincaId)}`);
+  alertas = (fincaId?: number | null) =>
+    this.get<Alerta[]>(`/dashboard/alertas-recientes?soloActivas=true${this.qFinca(fincaId, '&')}`);
   atenderAlerta = (id: number) => this.send<{ mensaje: string }>('PUT', `/dashboard/alertas/${id}/atender`);
 
   // Control interno
-  parcelas = () => this.get<Parcela[]>('/parcelas');
+  parcelas = (fincaId?: number | null) => this.get<Parcela[]>(`/parcelas${this.qFinca(fincaId)}`);
   actualizarUmbralParcela = (id: number, umbralHumedadMinPct: number) =>
     this.send<{ mensaje: string; parcelaId: number; umbralHumedadMinPct: number }>('PUT', `/parcelas/${id}/umbral`, { umbralHumedadMinPct });
   operarios = () => this.get<Operario[]>('/operarios');
@@ -75,10 +87,12 @@ export class ApiService {
   insumos = () => this.get<Insumo[]>('/insumos');
   crearInsumo = (i: Omit<Insumo, 'id'>) => this.send<Insumo>('POST', '/insumos', i);
   actualizarInsumo = (i: Insumo) => this.send<Insumo>('PUT', `/insumos/${i.id}`, i);
+  reponerInsumo = (id: number, body: { cantidadAgregada: number; nuevoCostoUnitarioBs?: number | null }) =>
+    this.send<{ mensaje: string; insumo: Insumo; valorInsumoBob: number }>('PATCH', `/insumos/${id}/reponer`, body);
   eliminarInsumo = (id: number) => this.send<{ mensaje: string }>('DELETE', `/insumos/${id}`);
-  labores = () => this.get<Labor[]>('/labores');
+  labores = (fincaId?: number | null) => this.get<Labor[]>(`/labores${this.qFinca(fincaId)}`);
   crearLabor = (l: LaborCreate) => this.send<LaborCreada>('POST', '/labores', l);
-  lotes = () => this.get<Lote[]>('/lotes');
+  lotes = (fincaId?: number | null) => this.get<Lote[]>(`/lotes${this.qFinca(fincaId)}`);
   crearLote = (l: LoteUpsert) => this.send<Lote>('POST', '/lotes', l);
   actualizarLote = (id: number, l: LoteUpsert) => this.send<Lote>('PUT', `/lotes/${id}`, l);
   eliminarLote = (id: number) => this.send<{ mensaje: string }>('DELETE', `/lotes/${id}`);

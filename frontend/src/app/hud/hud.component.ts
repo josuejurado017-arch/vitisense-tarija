@@ -1,13 +1,13 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { I18nService } from '../core/i18n.service';
 import { LEYENDAS } from '../core/layout';
 import {
-  CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo,
-  LaborCreate, Lote, Nodo, NodoUpsert, OrdenTrabajo, Parcela, TicketSoporteHardware, Vista
+  CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo, Insumo,
+  LaborCreate, Lote, Nodo, NodoUpsert, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista
 } from '../core/models';
 import { VitiStore } from '../core/store';
 import { codificarTrama } from '../core/trama';
@@ -29,6 +29,72 @@ export class HudComponent {
   // Sub-navegacion de modulos complejos
   readonly subtabIa = signal<'prediccion' | 'benchmark' | 'etica'>('prediccion');
   readonly subtabInfra = signal<'gateways' | 'nodos' | 'tickets'>('gateways');
+
+  // Gestion Multi-Finca (Selector + Modal Nueva Finca)
+  readonly mostrarModalFinca = signal(false);
+  readonly guardandoFinca = signal(false);
+  fincaNombre = '';
+  fincaUbicacion = 'Calamuchita, Tarija';
+  fincaSuperficie = 9.5;
+  fincaVariedad = 'Malbec';
+  fincaPerfil: PerfilTopografico = 'ValleEnL';
+
+  constructor() {
+    // Sincronizar selects de parcela cuando cambia la finca activa
+    effect(() => {
+      const parcelas = this.store.parcelas();
+      if (parcelas.length > 0) {
+        if (!parcelas.some(p => p.id === Number(this.nuevaLaborParcelaId))) {
+          this.nuevaLaborParcelaId = parcelas[0].id;
+        }
+        if (!parcelas.some(p => p.id === Number(this.nuevaOrdenParcelaId))) {
+          this.nuevaOrdenParcelaId = parcelas[0].id;
+        }
+        if (!parcelas.some(p => p.id === Number(this.loteParcelaId))) {
+          this.loteParcelaId = parcelas[0].id;
+        }
+      }
+    });
+  }
+
+  onCambiarFinca(event: Event): void {
+    const val = Number((event.target as HTMLSelectElement).value);
+    if (val > 0) {
+      void this.store.seleccionarFinca(val);
+    }
+  }
+
+  abrirModalFinca(): void {
+    this.fincaNombre = '';
+    this.fincaUbicacion = 'Calamuchita, Tarija';
+    this.fincaSuperficie = 9.5;
+    this.fincaVariedad = 'Malbec';
+    this.fincaPerfil = 'ValleEnL';
+    this.mostrarModalFinca.set(true);
+  }
+
+  async guardarNuevaFinca(): Promise<void> {
+    if (this.guardandoFinca()) return;
+    if (!this.fincaNombre.trim() || !this.fincaUbicacion.trim()) {
+      this.store.toast('warn', 'Datos requeridos', 'Ingresa nombre de la finca y ubicacion en Tarija.');
+      return;
+    }
+    this.guardandoFinca.set(true);
+    try {
+      const ok = await this.store.crearFinca({
+        nombre: this.fincaNombre.trim(),
+        ubicacionTarija: this.fincaUbicacion.trim(),
+        superficieHa: Number(this.fincaSuperficie),
+        perfilTopografico: this.fincaPerfil,
+        variedadPrincipal: this.fincaVariedad.trim() || 'Syrah'
+      });
+      if (ok) {
+        this.mostrarModalFinca.set(false);
+      }
+    } finally {
+      this.guardandoFinca.set(false);
+    }
+  }
 
   // Soporte Tecnico Hardware (Cliente -> Proveedor)
   readonly mostrarModalSoporte = signal(false);
@@ -162,8 +228,13 @@ export class HudComponent {
   nuevaLaborCantidad = 15.0;
   nuevaLaborNotas = '';
 
-  // Formulario de nuevo insumo
+  // Formulario de nuevo insumo y reposicion rapida de stock
   mostrarModalInsumo = signal(false);
+  readonly guardandoInsumo = signal(false);
+  readonly reponiendoInsumoId = signal<number | null>(null);
+  readonly guardandoReposicion = signal(false);
+  reposicionCantidad = 25;
+  reposicionCostoBs: number | null = null;
   nuevoInsumoNombre = '';
   nuevoInsumoCategoria = 'Fertilizante';
   nuevoInsumoStock = 100.0;
@@ -246,6 +317,30 @@ export class HudComponent {
 
   async dispararIncendio(codigo: string): Promise<void> {
     await this.store.probarAlertaPerimetral(codigo);
+  }
+
+  /**
+   * Primer nodo perimetral con sensor MQ-2 de la finca activa (orden natural por codigo:
+   * V-10 en Santa Ana, CAB-06 en La Cabana, MNT-05 en El Monte). store.nodosCampo() ya
+   * viene filtrado por fincaId, por lo que se recalcula solo al cambiar de finca.
+   */
+  readonly nodoPruebaIncendio = computed<Nodo | null>(() =>
+    this.store.nodosCampo()
+      .filter(n => n.tieneSensorHumoMq2)
+      .sort((a, b) => a.codigoNodo.localeCompare(b.codigoNodo, undefined, { numeric: true }))[0] ?? null
+  );
+
+  readonly etiquetaPruebaIncendio = computed(() => {
+    const n = this.nodoPruebaIncendio();
+    return n
+      ? this.i18n.t('red.simFire').replace('{nodo}', n.codigoNodo)
+      : this.i18n.t('red.simFireNone');
+  });
+
+  async dispararIncendioPrueba(): Promise<void> {
+    const n = this.nodoPruebaIncendio();
+    if (!n) return;
+    await this.store.probarAlertaPerimetral(n.codigoNodo);
   }
 
   // --- Ordenes de Trabajo (2-toques Operario) -------------------------------
@@ -414,6 +509,8 @@ export class HudComponent {
 
   abrirModalInsumo(): void {
     this.nuevoInsumoNombre = '';
+    this.nuevoInsumoCategoria = 'Fertilizante';
+    this.nuevoInsumoUnidad = 'Kg';
     this.nuevoInsumoStock = 100;
     this.nuevoInsumoMinimo = 30;
     this.nuevoInsumoCosto = 20;
@@ -421,20 +518,72 @@ export class HudComponent {
   }
 
   async guardarNuevoInsumo(): Promise<void> {
+    if (this.guardandoInsumo()) return;
     if (!this.nuevoInsumoNombre.trim()) {
       this.store.toast('warn', 'Nombre requerido', 'Ingresa el nombre del insumo agricola.');
       return;
     }
-    const ok = await this.store.guardarInsumo({
-      nombre: this.nuevoInsumoNombre.trim(),
-      categoria: this.nuevoInsumoCategoria,
-      stockActual: Number(this.nuevoInsumoStock),
-      unidad: this.nuevoInsumoUnidad,
-      stockMinimo: Number(this.nuevoInsumoMinimo),
-      costoUnitarioBob: Number(this.nuevoInsumoCosto)
-    });
-    if (ok) {
-      this.mostrarModalInsumo.set(false);
+    if (!this.nuevoInsumoUnidad.trim()) {
+      this.store.toast('warn', 'Unidad requerida', 'Ingresa la unidad de medida (ej. Kg, L, u).');
+      return;
+    }
+    this.guardandoInsumo.set(true);
+    try {
+      const ok = await this.store.guardarInsumo({
+        nombre: this.nuevoInsumoNombre.trim(),
+        categoria: this.nuevoInsumoCategoria,
+        stockActual: Number(this.nuevoInsumoStock),
+        unidad: this.nuevoInsumoUnidad.trim(),
+        stockMinimo: Number(this.nuevoInsumoMinimo),
+        costoUnitarioBob: Number(this.nuevoInsumoCosto)
+      });
+      if (ok) {
+        this.mostrarModalInsumo.set(false);
+      }
+    } finally {
+      this.guardandoInsumo.set(false);
+    }
+  }
+
+  abrirReponerInsumo(i: Insumo): void {
+    if (this.reponiendoInsumoId() === i.id) {
+      this.reponiendoInsumoId.set(null);
+      return;
+    }
+    const sugerido = i.stockActual <= i.stockMinimo
+      ? Math.max(10, Math.ceil((i.stockMinimo * 2) - i.stockActual))
+      : Math.max(10, Math.ceil(i.stockMinimo));
+    this.reposicionCantidad = sugerido;
+    this.reposicionCostoBs = i.costoUnitarioBob;
+    this.reponiendoInsumoId.set(i.id);
+  }
+
+  cancelarReponerInsumo(): void {
+    this.reponiendoInsumoId.set(null);
+  }
+
+  async confirmarReponerInsumo(i: Insumo): Promise<void> {
+    if (this.guardandoReposicion()) return;
+    const cant = Number(this.reposicionCantidad);
+    if (!Number.isFinite(cant) || cant <= 0) {
+      this.store.toast('warn', 'Cantidad invalida', 'Ingresa una cantidad comprada mayor a cero.');
+      return;
+    }
+    const costo = this.reposicionCostoBs === null || this.reposicionCostoBs === undefined || String(this.reposicionCostoBs).trim() === ''
+      ? null
+      : Number(this.reposicionCostoBs);
+    if (costo !== null && (!Number.isFinite(costo) || costo < 0)) {
+      this.store.toast('warn', 'Costo invalido', 'El costo unitario en Bs. debe ser mayor o igual a cero.');
+      return;
+    }
+    this.guardandoReposicion.set(true);
+    try {
+      const ok = await this.store.reponerInsumo(i, cant, costo);
+      if (ok) {
+        this.reponiendoInsumoId.set(null);
+      }
+    } finally {
+      this.guardandoReposicion.set(false);
     }
   }
 

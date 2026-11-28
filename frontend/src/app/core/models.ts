@@ -11,6 +11,30 @@ export type EstadoNodo =
 
 export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo';
 export type Vista = 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto';
+export type PerfilTopografico = 'PoligonoQuebrada' | 'ValleEnL' | 'TerrazaRio';
+
+export interface FincaVinedo {
+  id: number;
+  codigo: string;
+  nombre: string;
+  ubicacionTarija: string;
+  superficieHa: number;
+  perfilTopografico: PerfilTopografico;
+  verticesPoligonoJson: string;
+  gatewayAsignado: string;
+  totalParcelas: number;
+  totalNodos: number;
+  totalLotes: number;
+}
+
+export interface CrearFincaDto {
+  nombre: string;
+  ubicacionTarija: string;
+  superficieHa: number;
+  perfilTopografico: PerfilTopografico;
+  variedadPrincipal?: string;
+  gatewayAsignado?: string;
+}
 
 export type RolUsuario = 'OperarioCampo' | 'AdminEnologoBodega' | 'SoporteIoTVitiSense';
 
@@ -88,12 +112,15 @@ export interface Lectura {
   temperaturaAmbienteC: number;
   humedadAmbientePct: number;
   gasHumoPpm: number;
+  lluviaMm?: number;
   voltajeBateria: number;
   flagsEstado: number;
 }
 
 export interface Nodo {
   id: number;
+  fincaId?: number;
+  parcelaId?: number;
   codigoNodo: string;
   latitud: number;
   longitud: number;
@@ -114,6 +141,8 @@ export interface Nodo {
 
 export interface NodoUpsert {
   id?: number;
+  fincaId?: number;
+  parcelaId?: number | null;
   codigoNodo: string;
   latitud: number;
   longitud: number;
@@ -165,6 +194,7 @@ export interface Kpis {
 
 export interface Parcela {
   id: number;
+  fincaId?: number;
   nombre: string;
   variedadUva: string;
   hectareas: number;
@@ -260,6 +290,7 @@ export interface PaqueteLog {
   temperaturaSueloC: number;
   humedadSueloPct: number;
   gasHumoPpm: number;
+  lluviaMm?: number;
   voltajeBateria: number;
   flagsEstado: number;
 }
@@ -318,6 +349,8 @@ export interface PrediccionParcelaIa {
   temperaturaSueloC: number;
   vpdKpa: number;
   evapotranspiracionMmDia: number;
+  lluviaMm?: number;
+  riegoPospuestoPorLluvia?: boolean;
   indiceRiesgoFungicoPct: number;
   plagaObjetivo: string;
   nivelRiesgo: 'Bajo' | 'Moderado' | 'Alto' | 'Critico';

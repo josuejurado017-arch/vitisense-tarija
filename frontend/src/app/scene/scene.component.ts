@@ -11,11 +11,35 @@ import {
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { AuthService } from '../core/auth.service';
+import { centroidePoligono, parsePoligono } from '../core/layout';
+import { FincaVinedo, PerfilTopografico } from '../core/models';
 import { VitiStore } from '../core/store';
 import { HeatmapOverlay } from './heatmap';
 import { RedNodos3D } from './nodes';
-import { crearContornoParcela, crearGateway, crearTerreno, crearViñedo } from './terrain';
-import { PARCELAS_LAYOUT, ParcelaLayout } from '../core/layout';
+import {
+  PickParcela3D,
+  crearContextoFinca,
+  crearGateway,
+  crearTerreno,
+  crearVinedoPoligonal
+} from './terrain';
+
+declare global {
+  interface Window {
+    __VITISENSE_3D__?: {
+      fincaId: number | null;
+      fincaCodigo: string;
+      fincaNombre: string;
+      perfil: PerfilTopografico;
+      verticesCount: number;
+      verticesHash: string;
+      totalPostes: number;
+      totalCanopias: number;
+      nodosRenderizados: number;
+      gatewayCodigo: string;
+    };
+  }
+}
 
 @Component({
   selector: 'app-scene',
@@ -62,31 +86,48 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
   private camera!: THREE.PerspectiveCamera;
   private controls!: OrbitControls;
 
+  private fincaGroup = new THREE.Group();
   private heatmap!: HeatmapOverlay;
   private redNodos!: RedNodos3D;
   private gatewayInfo!: ReturnType<typeof crearGateway>;
-  private parcelasPickMeshes: { mesh: THREE.Mesh; layout: ParcelaLayout; centro: THREE.Vector3 }[] = [];
+  private parcelasPickMeshes: PickParcela3D[] = [];
+  private escenaLista = false;
+  private ultimaFirmaFinca = '';
 
   private animFrameId: number | null = null;
   private clock = new THREE.Clock();
 
-  // Raycaster & Interacción táctica
   private raycaster = new THREE.Raycaster();
   private mouse = new THREE.Vector2();
   private isPointerDown = false;
   private pointerDownPos = { x: 0, y: 0 };
 
-  // Suavizado cinemático de cámara (Lerp)
   private camLerping = false;
-  private camTargetPos = new THREE.Vector3(0, 115, 175);
-  private controlsTargetPos = new THREE.Vector3(0, 5, 0);
+  private camTargetPos = new THREE.Vector3(0, 118, 178);
+  private controlsTargetPos = new THREE.Vector3(0, 4, 0);
 
   constructor() {
-    // Sincronizar reactivamente con el store
+    // Reconstruir geometria 3D irregular al cambiar de finca o al cargarse parcelas/nodos de la finca
     effect(() => {
+      const finca = this.store.fincaActiva();
       const nodos = this.store.nodos();
-      if (this.redNodos && nodos.length > 0) {
-        this.redNodos.sincronizar(nodos, this.gatewayInfo.alturaEnlace);
+      const parcelas = this.store.parcelas();
+      const cambioTick = this.store.cambiarFincaTick();
+      if (!this.escenaLista) return;
+
+      const gwNode = nodos.find(n => n.nivelCascada === 0);
+      const firma = `${finca?.id ?? 0}|${finca?.perfilTopografico ?? 'PoligonoQuebrada'}|${finca?.verticesPoligonoJson ?? ''}|${parcelas.length}|${gwNode?.codigoNodo ?? ''}|${cambioTick}`;
+      if (firma !== this.ultimaFirmaFinca) {
+        this.ultimaFirmaFinca = firma;
+        this.ngZone.runOutsideAngular(() => {
+          this.reconstruirFinca3D(finca, cambioTick > 0);
+        });
+      } else if (this.redNodos && this.gatewayInfo && nodos.length > 0) {
+        const perfil = finca?.perfilTopografico ?? 'PoligonoQuebrada';
+        this.redNodos.sincronizar(nodos, this.gatewayInfo.posEnlace, perfil);
+        if (window.__VITISENSE_3D__) {
+          window.__VITISENSE_3D__.nodosRenderizados = this.redNodos.cantidadNodosRenderizados;
+        }
       }
     });
 
@@ -104,13 +145,8 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
     effect(() => {
       const pId = this.store.parcelaSeleccionadaId();
       if (pId) {
-        const parcela = this.store.parcelas().find(p => p.id === pId);
-        if (parcela) {
-          const item = this.parcelasPickMeshes.find(m =>
-            parcela.nombre.toLowerCase().includes(m.layout.clave.toLowerCase())
-          );
-          if (item) this.enfocarPunto(item.centro, 75);
-        }
+        const item = this.parcelasPickMeshes.find(m => m.parcela.id === pId);
+        if (item) this.enfocarPunto(item.centro, 72);
       }
     });
 
@@ -131,9 +167,7 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
     effect(() => {
       const r = this.store.resetCamaraTick();
       if (r > 0) {
-        this.camTargetPos.set(0, 115, 175);
-        this.controlsTargetPos.set(0, 5, 0);
-        this.camLerping = true;
+        this.enfocarVistaFinca(this.store.fincaActiva());
       }
     });
 
@@ -147,10 +181,9 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    // Inicializar Three.js fuera de Angular Zone para evitar disparar ciclos de detección innecesarios
     this.ngZone.runOutsideAngular(() => {
       this.initThree();
-      this.construirEscena();
+      this.construirEscenaBase();
       this.bindEventos();
       this.iniciarLoop();
     });
@@ -161,6 +194,7 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
       cancelAnimationFrame(this.animFrameId);
     }
     window.removeEventListener('resize', this.onWindowResize);
+    this.limpiarFincaGroup();
     this.controls?.dispose();
     this.renderer?.dispose();
   }
@@ -169,16 +203,13 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
     const width = this.containerRef.nativeElement.clientWidth || window.innerWidth;
     const height = this.containerRef.nativeElement.clientHeight || window.innerHeight;
 
-    // 1. Escena & Niebla atmosférica del Valle Central de Tarija
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0f1419);
-    this.scene.fog = new THREE.FogExp2(0x0f1419, 0.0026);
+    this.scene.fog = new THREE.FogExp2(0x0f1419, 0.0024);
 
-    // 2. Cámara táctica
     this.camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 950);
-    this.camera.position.set(0, 115, 175);
+    this.camera.position.set(0, 118, 178);
 
-    // 3. Renderer con ACESFilmic ToneMapping y PCFShadowMap (según Context7)
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvasRef.nativeElement,
       antialias: true,
@@ -189,28 +220,26 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    // 4. OrbitControls cinemáticos suaves
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.055;
-    this.controls.maxPolarAngle = Math.PI / 2 - 0.03; // Evitar pasar por debajo del suelo
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
     this.controls.minDistance = 14;
     this.controls.maxDistance = 420;
-    this.controls.target.set(0, 5, 0);
+    this.controls.target.set(0, 4, 0);
     this.controls.autoRotate = !this.auth.isAuthenticated();
     this.controls.autoRotateSpeed = 0.55;
   }
 
-  private construirEscena(): void {
-    // 1. Iluminación hemisférica y solar direccional
+  private construirEscenaBase(): void {
     const hemiLight = new THREE.HemisphereLight(0xd6e8fa, 0x1a241e, 0.95);
     hemiLight.position.set(0, 150, 0);
     this.scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.4);
+    const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.35);
     sunLight.position.set(130, 190, 85);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
@@ -225,59 +254,125 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
     sunLight.shadow.bias = -0.0004;
     this.scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0x00f0b5, 0.28);
+    const fillLight = new THREE.DirectionalLight(0x10b981, 0.24);
     fillLight.position.set(-120, 80, -100);
     this.scene.add(fillLight);
 
-    // 2. Terreno del Valle de Tarija
-    const terreno = crearTerreno();
-    this.scene.add(terreno);
+    this.fincaGroup.name = 'fincaPoligonalGroup';
+    this.scene.add(this.fincaGroup);
 
-    // 3. Viñedo: espalderas, postes y alambre (evitando nodos de campo)
-    const nodos = this.store.nodos();
-    const evitarPuntos = nodos.map(n => ({ x: n.posicionX3D, z: n.posicionZ3D }));
-    const viñedo = crearViñedo(evitarPuntos);
-    this.scene.add(viñedo);
-
-    // 4. Contornos perimetrales de las parcelas vitivinícolas
-    for (const layout of PARCELAS_LAYOUT) {
-      const { linea, pick, centro } = crearContornoParcela(layout);
-      this.scene.add(linea);
-      this.scene.add(pick);
-      this.parcelasPickMeshes.push({ mesh: pick, layout, centro });
-    }
-
-    // 5. Gateway GW-01 central con torre táctica
-    this.gatewayInfo = crearGateway();
-    this.scene.add(this.gatewayInfo.grupo);
-
-    // 6. Malla de Calor Volumétrica IDW
     this.heatmap = new HeatmapOverlay();
     this.scene.add(this.heatmap.mesh);
 
-    // 7. Red de Nodos ESP32 y topología en cascada ESP-NOW
     this.redNodos = new RedNodos3D();
     this.scene.add(this.redNodos.grupo);
-    if (nodos.length > 0) {
-      this.redNodos.sincronizar(nodos, this.gatewayInfo.alturaEnlace);
+
+    this.escenaLista = true;
+    this.reconstruirFinca3D(this.store.fincaActiva(), false);
+  }
+
+  private limpiarFincaGroup(): void {
+    this.fincaGroup.traverse(obj => {
+      if ((obj as THREE.Mesh).geometry) {
+        (obj as THREE.Mesh).geometry.dispose();
+      }
+      const mat = (obj as THREE.Mesh).material;
+      if (Array.isArray(mat)) mat.forEach(m => m.dispose());
+      else if (mat) mat.dispose();
+    });
+    while (this.fincaGroup.children.length > 0) {
+      this.fincaGroup.remove(this.fincaGroup.children[0]);
     }
+    this.parcelasPickMeshes = [];
+  }
+
+  private reconstruirFinca3D(finca: FincaVinedo | null, animarCamara: boolean): void {
+    this.limpiarFincaGroup();
+
+    const perfil: PerfilTopografico = finca?.perfilTopografico ?? 'PoligonoQuebrada';
+    const poly = parsePoligono(finca?.verticesPoligonoJson, perfil);
+    const nodos = this.store.nodos();
+    const parcelas = this.store.parcelas();
+
+    // 1. Terreno topografico coloreado con la silueta poligonal irregular
+    const terreno = crearTerreno(poly, perfil);
+    this.fincaGroup.add(terreno);
+
+    // 2. Ubicacion del Gateway solar en el punto alto del terreno
+    const gwNodo = nodos.find(n => n.nivelCascada === 0);
+    const gwX = gwNodo ? gwNodo.posicionX3D : (perfil === 'ValleEnL' ? -56 : perfil === 'TerrazaRio' ? -34 : -18);
+    const gwZ = gwNodo ? gwNodo.posicionZ3D : (perfil === 'ValleEnL' ? -62 : perfil === 'TerrazaRio' ? -48 : -68);
+    this.gatewayInfo = crearGateway(gwX, gwZ, perfil);
+    this.fincaGroup.add(this.gatewayInfo.grupo);
+
+    // 3. Hileras de vid recortadas exactamente mediante pointInPolygon
+    const evitar = nodos.map(n => ({ x: n.posicionX3D, z: n.posicionZ3D }));
+    evitar.push({ x: gwX, z: gwZ });
+    const vinedo = crearVinedoPoligonal(poly, parcelas, perfil, evitar);
+    this.fincaGroup.add(vinedo.grupo);
+
+    // 4. Contexto vitivinicola realista (perimetro, camino, quebrada/rio/acequia, caseta de bombeo)
+    const contexto = crearContextoFinca(poly, parcelas, perfil);
+    this.fincaGroup.add(contexto.grupo);
+    this.parcelasPickMeshes = contexto.picks;
+
+    // 5. Reconfigurar malla de calor IDW al poligono exacto de la finca
+    this.heatmap.reconfigurarPoligono(poly, perfil);
+
+    // 6. Reconstruir sensores ESP-NOW y enlaces hacia la torre Gateway de la finca
+    this.redNodos.sincronizar(nodos, this.gatewayInfo.posEnlace, perfil);
+
+    // 7. Transicion suave de camara al cambiar de finca
+    if (animarCamara) {
+      this.enfocarVistaFinca(finca);
+    }
+
+    // 8. Telemetria de diagnostico de escena 3D para verificacion automatizada
+    window.__VITISENSE_3D__ = {
+      fincaId: finca?.id ?? null,
+      fincaCodigo: finca?.codigo ?? 'FIN-STA-ANA',
+      fincaNombre: finca?.nombre ?? 'Finca Santa Ana',
+      perfil,
+      verticesCount: poly.length,
+      verticesHash: poly.map(p => `${p[0]},${p[1]}`).join('|'),
+      totalPostes: vinedo.totalPostes,
+      totalCanopias: vinedo.totalCanopias,
+      nodosRenderizados: this.redNodos.cantidadNodosRenderizados,
+      gatewayCodigo: finca?.gatewayAsignado ?? 'GW-01'
+    };
+  }
+
+  private enfocarVistaFinca(finca: FincaVinedo | null): void {
+    const perfil: PerfilTopografico = finca?.perfilTopografico ?? 'PoligonoQuebrada';
+    const poly = parsePoligono(finca?.verticesPoligonoJson, perfil);
+    const [cx, cz] = centroidePoligono(poly);
+
+    this.controlsTargetPos.set(cx, 4, cz);
+    if (perfil === 'ValleEnL') {
+      // Angulo noreste elevado para apreciar la forma en L y el rio
+      this.camTargetPos.set(cx + 125, 128, cz + 148);
+    } else if (perfil === 'TerrazaRio') {
+      // Angulo suroeste para apreciar las terrazas escalonadas y acequia
+      this.camTargetPos.set(cx - 108, 108, cz + 158);
+    } else {
+      // Encuadre clasico sobre el poligono trapezoidal y quebrada sur
+      this.camTargetPos.set(cx + 22, 118, cz + 178);
+    }
+    this.camLerping = true;
   }
 
   private bindEventos(): void {
     window.addEventListener('resize', this.onWindowResize);
-
     const canvas = this.canvasRef.nativeElement;
     canvas.addEventListener('pointerdown', (e) => {
       this.isPointerDown = true;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
     });
-
     canvas.addEventListener('pointerup', (e) => {
       if (!this.isPointerDown) return;
       this.isPointerDown = false;
       const dx = Math.abs(e.clientX - this.pointerDownPos.x);
       const dy = Math.abs(e.clientY - this.pointerDownPos.y);
-      // Solo consideramos clic si no fue arrastre de cámara
       if (dx < 5 && dy < 5) {
         this.handleClick(e);
       }
@@ -297,47 +392,29 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
     const rect = this.canvasRef.nativeElement.getBoundingClientRect();
     this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
     this.raycaster.setFromCamera(this.mouse, this.camera);
 
-    // 1. Probar clics en nodos de campo
-    const pickNodos = this.redNodos.objetosClick;
-    const nodoIntersects = this.raycaster.intersectObjects(pickNodos, false);
+    const nodoIntersects = this.raycaster.intersectObjects(this.redNodos.objetosClick, false);
     if (nodoIntersects.length > 0) {
       const nodoId = nodoIntersects[0].object.userData['nodoId'] as number;
       if (nodoId) {
-        this.ngZone.run(() => {
-          this.store.seleccionarNodo(nodoId);
-        });
+        this.ngZone.run(() => this.store.seleccionarNodo(nodoId));
         return;
       }
     }
 
-    // 2. Probar clics en parcelas
     const pickParcelas = this.parcelasPickMeshes.map(p => p.mesh);
     const parcelaIntersects = this.raycaster.intersectObjects(pickParcelas, false);
     if (parcelaIntersects.length > 0) {
-      const hitMesh = parcelaIntersects[0].object;
-      const encontrado = this.parcelasPickMeshes.find(p => p.mesh === hitMesh);
-      if (encontrado) {
-        const par = this.store.parcelas().find(p =>
-          p.nombre.toLowerCase().includes(encontrado.layout.clave.toLowerCase())
-        );
-        if (par) {
-          this.ngZone.run(() => {
-            this.store.seleccionarParcela(par.id);
-          });
-          return;
-        }
+      const hit = this.parcelasPickMeshes.find(p => p.mesh === parcelaIntersects[0].object);
+      if (hit) {
+        this.ngZone.run(() => this.store.seleccionarParcela(hit.parcela.id));
       }
     }
-
-    // Clic en el suelo libre -> cerrar selección si no fue intencional
   }
 
   private enfocarPunto(punto: THREE.Vector3, distanciaCamara: number): void {
     this.controlsTargetPos.copy(punto);
-    // Posición elevada y en ángulo suroeste para vista táctica
     this.camTargetPos.set(
       punto.x + distanciaCamara * 0.55,
       punto.y + distanciaCamara * 0.72,
@@ -349,10 +426,8 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
   private iniciarLoop(): void {
     const render = () => {
       this.animFrameId = requestAnimationFrame(render);
-
       const elapsed = this.clock.getElapsedTime();
 
-      // 1. Animar cámara suavemente si está en transición
       if (this.camLerping) {
         this.camera.position.lerp(this.camTargetPos, 0.065);
         this.controls.target.lerp(this.controlsTargetPos, 0.065);
@@ -366,25 +441,21 @@ export class SceneComponent implements AfterViewInit, OnDestroy {
 
       this.controls.update();
 
-      // 2. Actualizar baliza Gateway
       if (this.gatewayInfo) {
         const pulsoGw = 0.5 + 0.5 * Math.sin(elapsed * 4.0);
         this.gatewayInfo.luz.intensity = 3.5 + 2.5 * pulsoGw;
       }
 
-      // 3. Actualizar Malla de Calor IDW
       if (this.heatmap) {
         this.heatmap.actualizar(this.store.nodos(), this.store.capa(), elapsed);
       }
 
-      // 4. Actualizar Red de Nodos (pulsos, LEDs y ondas)
       if (this.redNodos) {
         this.redNodos.actualizar(elapsed);
       }
 
       this.renderer.render(this.scene, this.camera);
     };
-
     render();
   }
 }

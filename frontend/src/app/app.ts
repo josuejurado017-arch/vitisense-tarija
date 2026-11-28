@@ -48,9 +48,11 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
-  ngOnInit(): void {
+  async ngOnInit(): Promise<void> {
     if (this.auth.isAuthenticated()) {
-      void this.store.cargarTodo();
+      const perfil = await this.auth.refreshPerfil();
+      if (!perfil) return;
+      await this.store.cargarTodo();
       this.store.iniciarPolling(15000);
     }
   }

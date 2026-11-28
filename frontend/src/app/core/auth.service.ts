@@ -26,7 +26,7 @@ export const DEMO_USERS: DemoUserOption[] = [
     badgeEn: 'FIELD WORKER',
     color: '#94A3B8',
     descEs: 'Trabajador de vinedo: ordenes asignadas en 2 toques (sin costos ni hardware)',
-    descEn: 'Vineyard worker: assigned work orders in 2 taps (no costs or hardware)'
+    descEn: 'Vineyard worker: assigned work orders in 2 taps (no costs or hardware)',
   },
   {
     rol: 'AdminEnologoBodega',
@@ -35,8 +35,10 @@ export const DEMO_USERS: DemoUserOption[] = [
     badgeEs: 'ADMIN / ENOLOGO BODEGA',
     badgeEn: 'WINERY ADMIN / ENOLOGIST',
     color: '#10B981',
-    descEs: 'Bodegas Kohlberg — Finca Santa Ana (ENOL-TJ-402): cuarteles, IA, Brix, operarios y soporte',
-    descEn: 'Bodegas Kohlberg — Santa Ana Estate (ENOL-TJ-402): blocks, AI sign-off, Brix, staff & support'
+    descEs:
+      'Bodegas Kohlberg — Finca Santa Ana (ENOL-TJ-402): cuarteles, IA, Brix, operarios y soporte',
+    descEn:
+      'Bodegas Kohlberg — Santa Ana Estate (ENOL-TJ-402): blocks, AI sign-off, Brix, staff & support',
   },
   {
     rol: 'SoporteIoTVitiSense',
@@ -46,8 +48,8 @@ export const DEMO_USERS: DemoUserOption[] = [
     badgeEn: 'VITISENSE IOT SUPPORT',
     color: '#D97706',
     descEs: 'Proveedor Tecnico: Gateways/IPs, ApiKeys, nodos ESP32, buffer SD y tickets',
-    descEn: 'Tech Provider: Gateways/IPs, ApiKeys, ESP32 nodes, SD buffer & support tickets'
-  }
+    descEn: 'Tech Provider: Gateways/IPs, ApiKeys, ESP32 nodes, SD buffer & support tickets',
+  },
 ];
 
 @Injectable({ providedIn: 'root' })
@@ -74,17 +76,18 @@ export class AuthService {
   readonly canAssignOrders = computed(() => this.isBodega() || this.isSoporte());
   readonly canManageInsumos = computed(() => this.isBodega() || this.isSoporte());
   readonly canAttendAlerts = computed(() => this.isBodega() || this.isSoporte());
-  readonly canRegisterLabor = computed(() => this.isOperario() || this.isBodega() || this.isSoporte());
+  readonly canRegisterLabor = computed(
+    () => this.isOperario() || this.isBodega() || this.isSoporte(),
+  );
 
   constructor() {
-    if (this.token()) {
-      this.refreshPerfil().catch(() => this.logout());
-    }
+    // La validacion contra /api/auth/perfil se ejecuta en App.ngOnInit()
+    // para evitar dependencia circular DI con authInterceptor durante la construccion.
   }
 
   async login(credenciales: LoginRequest): Promise<LoginResponse> {
     const res = await firstValueFrom(
-      this.http.post<LoginResponse>('/api/auth/login', credenciales)
+      this.http.post<LoginResponse>('/api/auth/login', credenciales),
     );
 
     this.token.set(res.token);
@@ -101,22 +104,20 @@ export class AuthService {
   }
 
   async quickLogin(rol: RolUsuario): Promise<LoginResponse> {
-    const demo = DEMO_USERS.find(u => u.rol === rol);
+    const demo = DEMO_USERS.find((u) => u.rol === rol);
     if (!demo) {
       throw new Error(`Rol desconocido: ${rol}`);
     }
 
     return this.login({
       email: demo.email,
-      password: 'Tarija2026!'
+      password: 'Tarija2026!',
     });
   }
 
   async refreshPerfil(): Promise<UsuarioSistema | null> {
     try {
-      const usuario = await firstValueFrom(
-        this.http.get<UsuarioSistema>('/api/auth/perfil')
-      );
+      const usuario = await firstValueFrom(this.http.get<UsuarioSistema>('/api/auth/perfil'));
       this.currentUser.set(usuario);
       try {
         localStorage.setItem(USER_KEY, JSON.stringify(usuario));
@@ -169,7 +170,11 @@ export class AuthService {
       if (!raw) return null;
       const u = JSON.parse(raw) as UsuarioSistema;
       // Invalidar sesion cacheada si pertenecia al esquema antiguo de 4 roles
-      if (u.rol !== 'OperarioCampo' && u.rol !== 'AdminEnologoBodega' && u.rol !== 'SoporteIoTVitiSense') {
+      if (
+        u.rol !== 'OperarioCampo' &&
+        u.rol !== 'AdminEnologoBodega' &&
+        u.rol !== 'SoporteIoTVitiSense'
+      ) {
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(USER_KEY);
         return null;

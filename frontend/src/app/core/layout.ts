@@ -1,38 +1,143 @@
-import { Lectura, Nodo } from './models';
+import { Lectura, Nodo, Parcela, PerfilTopografico } from './models';
 
-/**
- * Layout espacial del gemelo digital (unidades de escena ≈ metros relativos al GW-01).
- * Las parcelas se identifican por palabra clave del nombre devuelto por la API.
- */
-export interface ParcelaLayout {
-  clave: string;          // palabra clave para emparejar con Parcela.nombre
-  xMin: number; xMax: number;
-  zMin: number; zMax: number;
-  colorUva: number;       // color de racimo (tinta / blanca)
+export type Point2D = [number, number]; // [x, z] en metros de escena
+
+export interface BBox2D {
+  xMin: number;
+  xMax: number;
+  zMin: number;
+  zMax: number;
 }
 
-export const PARCELAS_LAYOUT: ParcelaLayout[] = [
-  { clave: 'Norte', xMin: -105, xMax: 105, zMin: -95, zMax: -22, colorUva: 0x3a1450 },     // Cuartel Santa Ana Norte (Syrah)
-  { clave: 'Central', xMin: -105, xMax: 105, zMin: -18, zMax: 32, colorUva: 0x24103a },    // Cuartel Santa Ana Central (Tannat)
-  { clave: 'Quebrada', xMin: -105, xMax: 105, zMin: 36, zMax: 100, colorUva: 0xc9c25a },   // Cuartel Perimetral Quebrada (Moscatel)
-];
+export const PERFIL_POLIGONO_DEFAULT: Record<PerfilTopografico, Point2D[]> = {
+  PoligonoQuebrada: [
+    [-98, -82], [-18, -94], [78, -78], [104, -14],
+    [94, 52], [42, 92], [-28, 76], [-88, 64], [-106, -12]
+  ],
+  ValleEnL: [
+    [-96, -86], [-16, -88], [-6, -12], [88, -8],
+    [98, 48], [64, 86], [-18, 90], [-84, 74], [-102, 4]
+  ],
+  TerrazaRio: [
+    [-94, -52], [-22, -78], [66, -64], [102, -24],
+    [84, 38], [16, 66], [-58, 54], [-100, 12]
+  ]
+};
 
-export function layoutDeParcela(nombre: string): ParcelaLayout | undefined {
-  return PARCELAS_LAYOUT.find(l => nombre.toLowerCase().includes(l.clave.toLowerCase()));
-}
-
-/** Asigna un nodo a la parcela que lo contiene (o la más cercana por centro). */
-export function claveParcelaDeNodo(n: Pick<Nodo, 'posicionX3D' | 'posicionZ3D'>): string {
-  const x = n.posicionX3D, z = n.posicionZ3D;
-  const dentro = PARCELAS_LAYOUT.find(l => x >= l.xMin && x <= l.xMax && z >= l.zMin && z <= l.zMax);
-  if (dentro) return dentro.clave;
-  let mejor = PARCELAS_LAYOUT[0], dMin = Infinity;
-  for (const l of PARCELAS_LAYOUT) {
-    const cx = (l.xMin + l.xMax) / 2, cz = (l.zMin + l.zMax) / 2;
-    const d = (cx - x) ** 2 + (cz - z) ** 2;
-    if (d < dMin) { dMin = d; mejor = l; }
+/** Parsea vertices JSON [[x,z], ...] de una finca con respaldo seguro al perfil topografico. */
+export function parsePoligono(json?: string | null, perfil: PerfilTopografico = 'PoligonoQuebrada'): Point2D[] {
+  if (json) {
+    try {
+      const parsed = JSON.parse(json);
+      if (Array.isArray(parsed) && parsed.length >= 3) {
+        const pts: Point2D[] = [];
+        for (const item of parsed) {
+          if (Array.isArray(item) && item.length >= 2 && Number.isFinite(Number(item[0])) && Number.isFinite(Number(item[1]))) {
+            pts.push([Number(item[0]), Number(item[1])]);
+          }
+        }
+        if (pts.length >= 3) return pts;
+      }
+    } catch {
+      // fallback below
+    }
   }
-  return mejor.clave;
+  return PERFIL_POLIGONO_DEFAULT[perfil] ?? PERFIL_POLIGONO_DEFAULT.PoligonoQuebrada;
+}
+
+/** Prueba exacta punto-en-poligono (Ray Casting) para recortar hileras y terreno a bordes organicos. */
+export function pointInPolygon(x: number, z: number, poly: Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], zi = poly[i][1];
+    const xj = poly[j][0], zj = poly[j][1];
+    const intersect = ((zi > z) !== (zj > z)) &&
+      (x < ((xj - xi) * (z - zi)) / ((zj - zi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/** Distancia minima en metros desde (x, z) al perimetro de un poligono. */
+export function distanceToPolygonEdge(x: number, z: number, poly: Point2D[]): number {
+  let minD = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const ax = poly[j][0], az = poly[j][1];
+    const bx = poly[i][0], bz = poly[i][1];
+    const dx = bx - ax, dz = bz - az;
+    const lenSq = dx * dx + dz * dz;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / lenSq)) : 0;
+    const px = ax + t * dx, pz = az + t * dz;
+    const d = Math.hypot(x - px, z - pz);
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+export function obtenerBBox(poly: Point2D[]): BBox2D {
+  let xMin = Infinity, xMax = -Infinity, zMin = Infinity, zMax = -Infinity;
+  for (const [x, z] of poly) {
+    if (x < xMin) xMin = x;
+    if (x > xMax) xMax = x;
+    if (z < zMin) zMin = z;
+    if (z > zMax) zMax = z;
+  }
+  return { xMin, xMax, zMin, zMax };
+}
+
+export function centroidePoligono(poly: Point2D[]): Point2D {
+  if (poly.length === 0) return [0, 0];
+  let sx = 0, sz = 0;
+  for (const [x, z] of poly) { sx += x; sz += z; }
+  return [sx / poly.length, sz / poly.length];
+}
+
+/** Color de racimo realista segun variedad de uva (tintas vs blancas). */
+export function colorUvaPorVariedad(variedad: string): number {
+  const v = variedad.toLowerCase();
+  if (v.includes('moscatel') || v.includes('sauvignon') || v.includes('ugni') || v.includes('chardonnay') || v.includes('torront')) {
+    return 0xc8c058; // Blanca dorada
+  }
+  if (v.includes('tannat') || v.includes('cabernet')) {
+    return 0x220f36; // Tinta profunda
+  }
+  return 0x3b1552; // Syrah / Malbec
+}
+
+/** Determina el indice de cuartel al que pertenece una posicion (x, z) dentro del poligono. */
+export function indiceCuartelEnPunto(
+  x: number,
+  z: number,
+  poly: Point2D[],
+  parcelas: Parcela[],
+  perfil: PerfilTopografico
+): number {
+  if (parcelas.length <= 1) return 0;
+  const bbox = obtenerBBox(poly);
+
+  if (perfil === 'ValleEnL' && parcelas.length === 2) {
+    // Brazo vertical oeste vs brazo ribera este
+    return x < -8 ? 0 : 1;
+  }
+
+  const t = (z - bbox.zMin) / Math.max(1, bbox.zMax - bbox.zMin);
+  const idx = Math.floor(t * parcelas.length);
+  return Math.max(0, Math.min(parcelas.length - 1, idx));
+}
+
+/** Asigna un nodo a una parcela (usa parcelaId explicito si viene de BD, o cae a division espacial). */
+export function parcelaIdDeNodo(
+  n: Pick<Nodo, 'parcelaId' | 'posicionX3D' | 'posicionZ3D'>,
+  parcelas: Parcela[],
+  poly: Point2D[],
+  perfil: PerfilTopografico
+): number | null {
+  if (n.parcelaId && parcelas.some(p => p.id === n.parcelaId)) {
+    return n.parcelaId;
+  }
+  if (parcelas.length === 0) return null;
+  const idx = indiceCuartelEnPunto(n.posicionX3D, n.posicionZ3D, poly, parcelas, perfil);
+  return parcelas[idx]?.id ?? parcelas[0].id;
 }
 
 // --- Normalización de capas de calor (0..1) ---------------------------------
