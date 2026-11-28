@@ -233,9 +233,32 @@ export class VitiStore {
     }
   }
 
+  /**
+   * Recalculo silencioso del Copiloto local (riesgo de Mildiu, proyecciones) para el polling.
+   * Solo roles con acceso a IA; sin benchmark ni toasts para no saturar la UI ni el pool de conexiones.
+   */
+  async refrescarAnalisisIaSilencioso(): Promise<void> {
+    if (!this.auth.canApproveIa() || this.iaEnCurso) return;
+    this.iaEnCurso = true;
+    try {
+      const fId = this.fincaActivaId();
+      const ia = await this.api.analisisIa(this.i18n.lang(), fId);
+      if (this.fincaActivaId() === fId) this.analisisIa.set(ia);
+    } catch {
+      // Se reintenta en el siguiente ciclo
+    } finally {
+      this.iaEnCurso = false;
+    }
+  }
+  private iaEnCurso = false;
+
   iniciarPolling(ms = 20_000): void {
     this.detenerPolling();
-    this.pollHandle = setInterval(() => { if (!this.simulando()) void this.refrescarTelemetria(); }, ms);
+    this.pollHandle = setInterval(() => {
+      if (this.simulando()) return;
+      void this.refrescarTelemetria();
+      void this.refrescarAnalisisIaSilencioso();
+    }, ms);
   }
 
   detenerPolling(): void {

@@ -217,12 +217,30 @@
     <div class="metric-box" *ngIf="n.ultimaLectura">
       <span class="m-label">{{ i18n.t('card.soilMoist') }}</span>
       <span class="m-val emerald">{{ n.ultimaLectura.humedadSueloPct.toFixed(1) }}%</span>
-      <span class="m-sub">{{ i18n.t('card.capAdc') }}</span>
+      <span class="m-sub">{{ n.ultimaLectura.humedadSueloCrudaPct != null ? i18n.t('card.smoothed') : i18n.t('card.capAdc') }}</span>
     </div>
     <div class="metric-box" *ngIf="n.ultimaLectura">
       <span class="m-label">{{ i18n.t('card.rootTemp') }}</span>
       <span class="m-val">{{ n.ultimaLectura.temperaturaSueloC.toFixed(1) }} C</span>
       <span class="m-sub">DS18B20</span>
+    </div>
+    <div class="metric-box metric-box-full" *ngIf="n.ultimaLectura && n.ultimaLectura.humedadSueloCrudaPct != null">
+      <span class="m-label">{{ i18n.t('card.rawTitle') }}</span>
+      <div class="raw-metric-row">
+        <div>
+          <span class="m-sub">{{ i18n.t('card.rawMoist') }}</span>
+          <span class="m-val font-mono">{{ (n.ultimaLectura.humedadSueloCrudaPct ?? 0).toFixed(1) }}%</span>
+        </div>
+        <div>
+          <span class="m-sub">{{ i18n.t('card.smoothedShort') }}</span>
+          <span class="m-val font-mono emerald">{{ n.ultimaLectura.humedadSueloPct.toFixed(1) }}%</span>
+        </div>
+        <div>
+          <span class="m-sub">suelo_raw (ADC)</span>
+          <span class="m-val font-mono">{{ n.ultimaLectura.sueloRawAdc ?? '--' }}</span>
+        </div>
+      </div>
+      <span class="m-sub">{{ i18n.t('card.liveAt') }} {{ formatearFecha(n.ultimaLectura.fechaHoraUtc) }}</span>
     </div>
     <div class="metric-box metric-box-full" *ngIf="n.ultimaLectura">
       <div class="rain-metric-row">

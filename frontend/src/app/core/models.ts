@@ -119,6 +119,10 @@ export interface Lectura {
   lluviaMm?: number;
   voltajeBateria: number;
   flagsEstado: number;
+  /** Enlace live de hardware: humedad cruda del sensor (humedadSueloPct guarda el promedio movil de 5). */
+  humedadSueloCrudaPct?: number | null;
+  /** Enlace live de hardware: lectura ADC cruda del sensor capacitivo de suelo. */
+  sueloRawAdc?: number | null;
 }
 
 export interface Nodo {
