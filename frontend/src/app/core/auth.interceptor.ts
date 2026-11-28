@@ -2,6 +2,7 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { catchError, throwError } from 'rxjs';
 import { AuthService } from './auth.service';
+import { esUrlApi } from './api-base';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(AuthService);
@@ -11,7 +12,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const isLoginEndpoint = req.url.includes('/api/auth/login');
 
   let modifiedReq = req;
-  if (token && !isLoginEndpoint && req.url.startsWith('/api')) {
+  if (token && !isLoginEndpoint && esUrlApi(req.url)) {
     modifiedReq = req.clone({
       setHeaders: {
         Authorization: `Bearer ${token}`
