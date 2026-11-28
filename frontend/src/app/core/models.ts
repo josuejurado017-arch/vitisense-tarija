@@ -206,12 +206,32 @@ export interface Operario {
   nombre: string;
   ci: string;
   cargo: string;
+  fincaId?: number;
+  parcelaId?: number;
+  usuarioId?: number;
+  fincaNombre?: string;
+  parcelaNombre?: string;
+  email?: string;
+  tieneCuenta?: boolean;
 }
 
 export interface OperarioCreate {
   nombre: string;
   ci: string;
   cargo: string;
+  fincaId: number | null;
+  parcelaId: number | null;
+  crearCuenta: boolean;
+  email?: string;
+  password?: string;
+}
+
+export interface ParcelaUpsert {
+  fincaId: number;
+  nombre: string;
+  variedadUva: string;
+  hectareas: number;
+  umbralHumedadMinPct: number;
 }
 
 export interface Insumo {

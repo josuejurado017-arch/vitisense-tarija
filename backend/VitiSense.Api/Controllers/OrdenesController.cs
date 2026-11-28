@@ -79,6 +79,14 @@ public class OrdenesController : ControllerBase
             return NotFound(new { mensaje = $"Parcela {dto.ParcelaId} no encontrada." });
         }
 
+        if (dto.OperarioAsignadoId.HasValue)
+        {
+            var operario = await _context.Operarios.FindAsync(dto.OperarioAsignadoId.Value);
+            if (operario == null || (operario.FincaId.HasValue && operario.FincaId != parcela.FincaId)
+                || (operario.ParcelaId.HasValue && operario.ParcelaId != parcela.Id))
+                return BadRequest(new { mensaje = "El operario no esta disponible para esa finca o parcela." });
+        }
+
         var count = await _context.OrdenesTrabajo.CountAsync();
         var firma = User.FindFirst("matricula")?.Value ?? User.FindFirst(ClaimTypes.Name)?.Value ?? "ADMIN";
 

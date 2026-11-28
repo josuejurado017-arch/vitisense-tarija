@@ -351,10 +351,10 @@
 /* PANEL PRINCIPAL FLOTANTE (DESKTOP) */
 .modal-panel {
   position: absolute;
-  top: 118px;
+  top: var(--hud-panel-top, 180px);
   left: 16px;
   width: min(940px, calc(100vw - 32px));
-  max-height: calc(100vh - 138px);
+  max-height: calc(100dvh - var(--hud-panel-top, 180px) - 20px);
   overflow-y: auto;
   padding: 20px;
   z-index: 20;
@@ -363,10 +363,10 @@
 .telemetry-card,
 .parcel-card {
   position: absolute;
-  top: 118px;
+  top: var(--hud-panel-top, 180px);
   right: 16px;
   width: 340px;
-  max-height: calc(100vh - 138px);
+  max-height: calc(100dvh - var(--hud-panel-top, 180px) - 20px);
   overflow-y: auto;
   padding: 18px;
   z-index: 22;
@@ -404,7 +404,7 @@
   margin-bottom: 2px;
 }
 
-.header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 50%; }
 
 .btn-close {
   background: #1C252E;
@@ -791,6 +791,18 @@
 .code-snippet { background: #0B1014; border: 1px solid #26303A; border-radius: 6px; padding: 12px; font-size: 0.72rem; color: #A7F3D0; overflow-x: auto; line-height: 1.5; }
 
 /* LABORES, INVENTARIO, LOTES, ROI */
+.parcel-management { margin-bottom: 20px; padding: 14px; border: 1px solid rgba(217, 119, 6, 0.45); border-radius: 8px; background: rgba(217, 119, 6, 0.05); }
+.parcel-management-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.parcel-management-heading h3 { margin: 0; font-size: 0.83rem; color: #F3F6F9; }
+.parcel-available { font-size: 0.66rem; color: #FBBF24; }
+.parcel-area-list { display: grid; gap: 8px; margin-top: 12px; }
+.parcel-area-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px; border: 1px solid #2D3B48; border-radius: 6px; background: #141B22; }
+.parcel-area-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.parcel-area-info strong { font-size: 0.78rem; color: #E8EDF2; }
+.parcel-area-value { font-weight: 700; color: #FBBF24; }
+.btn-edit-area { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 12px; border: 1px solid #D97706; border-radius: 6px; background: rgba(217, 119, 6, 0.15); color: #FBBF24; font-family: 'JetBrains Mono', monospace; font-size: 0.67rem; font-weight: 700; cursor: pointer; }
+.btn-edit-area:hover { background: rgba(217, 119, 6, 0.28); border-color: #FBBF24; }
+.btn-edit-area:focus-visible { outline: 2px solid #FBBF24; outline-offset: 3px; }
 .irrigation-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
 .irrigation-card { background: #1C252E; border: 1px solid #26303A; border-radius: 8px; padding: 12px; }
 .irrigation-card.risk { border-color: rgba(220, 38, 38, 0.55); background: rgba(220, 38, 38, 0.06); }
@@ -927,7 +939,11 @@
 
 /* MODAL BACKDROP & TOASTS */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(10, 14, 18, 0.75); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; pointer-events: auto; }
-.modal-card { width: 100%; max-width: 520px; padding: 20px; }
+.modal-card { width: 100%; max-width: 520px; max-height: calc(100dvh - 32px); overflow-y: auto; padding: 20px; }
+.staff-section { margin-bottom: 18px; }
+.staff-section small { display: block; }
+.account-toggle { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; }
+.account-toggle input { width: auto; }
 
 .toast-container { position: fixed; bottom: 18px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 90; max-width: 340px; pointer-events: none; }
 .toast-card { padding: 10px 14px; border-left: 3px solid #10B981; }
@@ -1002,7 +1018,7 @@
     bottom: 0;
     width: 100%;
     max-width: 100vw;
-    max-height: 76vh;
+    max-height: min(76dvh, calc(100dvh - var(--hud-panel-top, 180px) - 8px));
     border-radius: 16px 16px 0 0;
     border-bottom: none;
     border-left: none;
@@ -1041,6 +1057,9 @@
   .form-row {
     flex-direction: column;
   }
+
+  .parcel-area-row { grid-template-columns: 1fr; gap: 8px; }
+  .btn-edit-area { width: 100%; }
 
   .form-group {
     min-width: 100%;

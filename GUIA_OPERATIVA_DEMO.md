@@ -2,6 +2,12 @@
 
 Documento técnico-operativo generado por inspección directa del código fuente vigente en `backend/VitiSense.Api/` y `frontend/src/app/`. Toda ruta, tabla, cálculo, botón y permiso aquí descrito corresponde exactamente a la implementación actual del sistema.
 
+### Actualizacion: gestion de personal y parcelas
+
+En **LABORES**, Administrador y Soporte disponen de **+ NUEVO OPERARIO**, **EDITAR / ASIGNAR**, **+ NUEVA PARCELA** y **EDITAR PARCELA**. Los operarios pueden vincularse a una finca y a una parcela opcional, con cuenta individual de correo/contrasena o sin acceso al sistema. Las cuentas de campo solo consultan su finca, parcelas permitidas, ordenes asignadas y labores propias; ya no comparten libremente el selector de las tres fincas ni el listado completo de trabajadores. La cuenta demo de Ramiro queda asignada a Santa Ana.
+
+Las parcelas pueden subdividirse redistribuyendo hectareas sin superar la superficie de la finca. Una parcela nueva sin sensores indica **SIN TELEMETRIA**; no crea lecturas ni recomendaciones IA artificiales. Los cambios se conservan al reiniciar. Ver el README para el procedimiento completo y las pruebas automatizadas.
+
 ---
 
 ## 1. Arquitectura Real y Datos Base del Sistema
@@ -137,7 +143,7 @@ El control de acceso se aplica en **dos capas independientes**: en el frontend (
 
 | Pestaña / Función | `OperarioCampo` | `AdminEnologoBodega` | `SoporteIoTVitiSense` | Verificación en Código |
 | :--- | :---: | :---: | :---: | :--- |
-| **Selector Multi-Finca** (cambiar de finca) | SI | SI | SI | `GET /api/fincas` (`[Authorize]`) |
+| **Selector Multi-Finca** (cambiar de finca) | SOLO FINCA ASIGNADA | SI | SI | `GET /api/fincas` (`[Authorize]` + alcance de campo en servidor) |
 | **Botón `+ FINCA`** (crear nueva finca 3D) | BLOQUEADO | SI | SI | `POST /api/fincas` / `canManageInsumos()` |
 | **VISTA 3D** + Capas IDW (`HUMEDAD`, `TEMP. SUELO`, `RIESGO MQ-2`) | SI | SI | SI | Siempre visible para usuarios autenticados |
 | **Tarjeta Nodo 3D: Telemetría básica** (Batería, RSSI, Hum, Temp, Lluvia) | SI | SI | SI | `GET /api/nodos` |

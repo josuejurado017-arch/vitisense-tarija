@@ -10,7 +10,7 @@ namespace VitiSense.Api.Controllers;
 
 [ApiController]
 [Route("api/ia")]
-[Authorize]
+[Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
 public class IaAgronomicaController : ControllerBase
 {
     private readonly IaAgronomicaService _iaService;
@@ -73,8 +73,12 @@ public class IaAgronomicaController : ControllerBase
         OrdenTrabajo? ordenCreada = null;
         if (dto.Aprobar)
         {
-            var opAsignado = await _context.Operarios.FirstOrDefaultAsync(o => o.Cargo.Contains("Regador"))
-                             ?? await _context.Operarios.FirstOrDefaultAsync();
+            var fincaId = rec.Parcela?.FincaId;
+            var opAsignado = await _context.Operarios
+                .Where(o => (!o.FincaId.HasValue || o.FincaId == fincaId) && (!o.ParcelaId.HasValue || o.ParcelaId == rec.ParcelaId))
+                .OrderByDescending(o => o.FincaId == fincaId)
+                .ThenByDescending(o => o.Cargo.Contains("Regador"))
+                .ThenBy(o => o.Id).FirstOrDefaultAsync();
             var insumoSugerido = rec.DosisRecomendadaM3 > 0
                 ? await _context.Insumos.FirstOrDefaultAsync(i => i.Categoria == "Fertilizante")
                 : await _context.Insumos.FirstOrDefaultAsync(i => i.Categoria == "Fitosanitario");

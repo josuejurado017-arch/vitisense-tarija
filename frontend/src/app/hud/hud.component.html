@@ -295,14 +295,14 @@
     <div class="form-row">
       <div class="form-group">
         <label>{{ i18n.t('common.parcel') }}</label>
-        <select [(ngModel)]="nuevaOrdenParcelaId" name="noParcela">
+        <select [(ngModel)]="nuevaOrdenParcelaId" name="noParcela" (ngModelChange)="sincronizarOperariosDeParcela()">
           <option *ngFor="let p of store.parcelas()" [value]="p.id">{{ p.nombre }} ({{ p.variedadUva }})</option>
         </select>
       </div>
       <div class="form-group">
         <label>{{ i18n.t('common.assignedWorker') }}</label>
         <select [(ngModel)]="nuevaOrdenOperarioId" name="noOperario">
-          <option *ngFor="let o of store.operarios()" [value]="o.id">{{ o.nombre }} ({{ o.cargo }})</option>
+          <option *ngFor="let o of operariosParaParcela(nuevaOrdenParcelaId)" [value]="o.id">{{ o.nombre }} ({{ o.cargo }})</option>
         </select>
       </div>
       <div class="form-group">
@@ -1222,12 +1222,51 @@
     </div>
     <div class="header-actions">
       <button type="button" class="btn-primary-action" *ngIf="auth.canManageInsumos()" (click)="abrirModalOperario()">+ {{ i18n.t('operarios.newBtn') }}</button>
+      <button type="button" class="btn-primary-action" *ngIf="auth.canManageInsumos()" (click)="abrirModalParcela()">+ {{ i18n.t('parcelas.new') }}</button>
       <button class="btn-close" aria-label="Close" (click)="alternarVista('labores')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
         </svg>
       </button>
+    </div>
+  </div>
+
+  <section class="parcel-management" *ngIf="auth.canManageInsumos()" aria-labelledby="parcelManagementTitle">
+    <div class="parcel-management-heading">
+      <h3 id="parcelManagementTitle">{{ i18n.t('parcelas.managementTitle') }}</h3>
+      <span class="parcel-available font-mono">{{ i18n.t('parcelas.available') }}: {{ superficieDisponible() | number:'1.0-2' }} ha</span>
+    </div>
+    <p class="subtext">{{ i18n.t('parcelas.reduceHint') }}</p>
+    <div class="parcel-area-list">
+      <article class="parcel-area-row" *ngFor="let p of store.parcelas()">
+        <div class="parcel-area-info">
+          <strong>{{ p.nombre }}</strong>
+          <span class="subtext">{{ p.variedadUva }} · <span class="parcel-area-value font-mono">{{ p.hectareas | number:'1.0-2' }} ha</span></span>
+        </div>
+        <button type="button" class="btn-edit-area" (click)="abrirModalParcela(p)" [attr.aria-label]="i18n.t('parcelas.editArea') + ': ' + p.nombre">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" /></svg>
+          {{ i18n.t('parcelas.editArea') }}
+        </button>
+      </article>
+    </div>
+  </section>
+
+  <div class="staff-section" *ngIf="auth.canManageInsumos()">
+    <h3 class="section-label">{{ i18n.t('operarios.team') }}</h3>
+    <div class="table-scroll">
+      <table class="tactical-table">
+        <thead><tr><th>{{ i18n.t('operarios.nameLabel') }}</th><th>{{ i18n.t('operarios.finca') }}</th><th>{{ i18n.t('operarios.parcela') }}</th><th>{{ i18n.t('operarios.email') }}</th><th></th></tr></thead>
+        <tbody>
+          <tr *ngFor="let o of store.operarios()">
+            <td>{{ o.nombre }}<small class="subtext">{{ o.cargo }}</small></td>
+            <td>{{ o.fincaNombre || i18n.t('operarios.unassigned') }}</td>
+            <td>{{ o.parcelaNombre || (o.fincaId ? i18n.t('operarios.allParcels') : i18n.t('operarios.unassigned')) }}</td>
+            <td>{{ o.email || i18n.t('operarios.noAccount') }}</td>
+            <td><button type="button" class="btn-mini" (click)="abrirModalOperario(o)">{{ i18n.t('operarios.edit') }}</button></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </div>
 
@@ -1264,16 +1303,17 @@
         </div>
         <div>
           <span class="lbl">{{ i18n.t('labores.deficit') }}</span>
-          <span class="val font-mono" [class.red]="hp.deficitPct > 0">{{ hp.deficitPct.toFixed(1) }}%</span>
+          <span class="val font-mono" [class.red]="hp.deficitPct > 0">{{ hp.humedadPct !== null ? hp.deficitPct.toFixed(1) + '%' : '--' }}</span>
         </div>
       </div>
       <div class="ic-recommendation">
-        <span class="rec-title">{{ hp.enRiesgo ? i18n.t('labores.reqIrrigation') : i18n.t('labores.healthyWater') }}</span>
+        <span class="rec-title">{{ hp.humedadPct === null ? i18n.t('parcelas.noTelemetry') : (hp.enRiesgo ? i18n.t('labores.reqIrrigation') : i18n.t('labores.healthyWater')) }}</span>
         <span class="rec-details" *ngIf="hp.enRiesgo">
           {{ i18n.t('labores.applyWater') }} {{ hp.volumenM3.toFixed(0) }} m3 (~{{ hp.horasGoteo.toFixed(1) }} {{ i18n.t('labores.dripHours') }}).
         </span>
       </div>
       <div class="umbral-edit-row" *ngIf="auth.canManageInsumos()">
+        <button type="button" class="btn-mini" (click)="abrirModalParcela(hp.parcela)">{{ i18n.t('parcelas.edit') }}</button>
         <ng-container *ngIf="editUmbralParcelaId() !== hp.parcela.id; else editUmbralInline">
           <button type="button" class="btn-mini" (click)="iniciarEdicionUmbral(hp.parcela)">
             {{ i18n.t('parcelas.editThreshold') }}
@@ -1296,14 +1336,14 @@
       <div class="form-row">
         <div class="form-group">
           <label>{{ i18n.t('common.parcel') }}</label>
-          <select [(ngModel)]="nuevaLaborParcelaId" name="parcelaId" required>
+          <select [(ngModel)]="nuevaLaborParcelaId" name="parcelaId" (ngModelChange)="sincronizarOperariosDeParcela()" required>
             <option *ngFor="let p of store.parcelas()" [value]="p.id">{{ p.nombre }} ({{ p.variedadUva }})</option>
           </select>
         </div>
         <div class="form-group">
           <label>{{ i18n.t('common.worker') }}</label>
           <select [(ngModel)]="nuevaLaborOperarioId" name="operarioId" required>
-            <option *ngFor="let o of store.operarios()" [value]="o.id">{{ o.nombre }} ({{ o.cargo }})</option>
+            <option *ngFor="let o of operariosParaParcela(nuevaLaborParcelaId)" [value]="o.id">{{ o.nombre }} ({{ o.cargo }})</option>
           </select>
         </div>
         <div class="form-group">
@@ -1549,31 +1589,68 @@
   </div>
 </div>
 
+<!-- MODAL CREAR / EDITAR PARCELA -->
+<div class="modal-backdrop" *ngIf="mostrarModalParcela()">
+  <div class="modal-card glass-panel" role="dialog" aria-modal="true" aria-labelledby="parcelaModalTitle">
+    <div class="panel-header">
+      <h3 id="parcelaModalTitle">{{ i18n.t(parcelaEditandoId ? 'parcelas.edit' : 'parcelas.new') }} · {{ store.fincaActiva()?.nombre }}</h3>
+      <button type="button" class="btn-close" (click)="mostrarModalParcela.set(false)" [disabled]="guardandoParcela()" aria-label="Close">✕</button>
+    </div>
+    <form class="tactical-form" #parcelaForm="ngForm" (ngSubmit)="guardarParcela()">
+      <div class="form-group">
+        <label for="parcelaNombre">{{ i18n.t('parcelas.name') }}</label>
+        <input id="parcelaNombre" name="parcelaNombre" [(ngModel)]="parcelaNombre" maxlength="200" required />
+      </div>
+      <div class="form-group">
+        <label for="parcelaVariedad">{{ i18n.t('parcelas.variety') }}</label>
+        <input id="parcelaVariedad" name="parcelaVariedad" [(ngModel)]="parcelaVariedad" maxlength="100" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="parcelaHectareas">{{ i18n.t('parcelas.area') }}</label>
+          <input id="parcelaHectareas" name="parcelaHectareas" type="number" [(ngModel)]="parcelaHectareas" min="0.01" [max]="store.fincaActiva()?.superficieHa ?? 500" step="0.01" required />
+        </div>
+        <div class="form-group">
+          <label for="parcelaUmbral">{{ i18n.t('parcelas.threshold') }}</label>
+          <input id="parcelaUmbral" name="parcelaUmbral" type="number" [(ngModel)]="parcelaUmbral" min="10" max="90" step="0.5" required />
+        </div>
+      </div>
+      <p class="subtext">{{ i18n.t('parcelas.available') }}: {{ superficieDisponible() | number:'1.0-2' }} ha. {{ i18n.t('parcelas.redistribute') }}</p>
+      <p class="subtext">{{ i18n.t('parcelas.sensorNote') }}</p>
+      <div class="modal-buttons">
+        <button type="button" class="btn-secondary" (click)="mostrarModalParcela.set(false)" [disabled]="guardandoParcela()">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action" [disabled]="guardandoParcela() || parcelaForm.invalid">{{ i18n.t('common.save') }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- MODAL REGISTRAR OPERARIO DE CAMPO -->
 <div class="modal-backdrop" *ngIf="mostrarModalOperario()">
-  <div class="modal-card glass-panel">
+  <div class="modal-card glass-panel" role="dialog" aria-modal="true" aria-labelledby="operarioModalTitle">
     <div class="panel-header">
-      <h3>{{ i18n.t('operarios.modalTitle') }}</h3>
-      <button type="button" class="btn-close" (click)="mostrarModalOperario.set(false)">
+      <h3 id="operarioModalTitle">{{ i18n.t(operarioEditandoId ? 'operarios.editTitle' : 'operarios.modalTitle') }}</h3>
+      <button type="button" class="btn-close" (click)="cerrarModalOperario()" [disabled]="guardandoOperario()">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
         </svg>
       </button>
     </div>
-    <form class="tactical-form" (ngSubmit)="guardarNuevoOperario()">
+    <form class="tactical-form" #operarioForm="ngForm" (ngSubmit)="guardarNuevoOperario()">
       <div class="form-group">
         <label>{{ i18n.t('operarios.nameLabel') }}</label>
-        <input type="text" [(ngModel)]="nuevoOperarioNombre" name="opNombre" [placeholder]="i18n.t('operarios.namePh')" required />
+        <input type="text" [(ngModel)]="nuevoOperarioNombre" name="opNombre" [placeholder]="i18n.t('operarios.namePh')" maxlength="200" required />
       </div>
       <div class="form-row">
         <div class="form-group">
           <label>{{ i18n.t('operarios.ciLabel') }}</label>
-          <input type="text" [(ngModel)]="nuevoOperarioCi" name="opCi" [placeholder]="i18n.t('operarios.ciPh')" required />
+          <input type="text" [(ngModel)]="nuevoOperarioCi" name="opCi" [placeholder]="i18n.t('operarios.ciPh')" maxlength="50" required />
         </div>
         <div class="form-group">
           <label>{{ i18n.t('operarios.roleLabel') }}</label>
           <select [(ngModel)]="nuevoOperarioCargo" name="opCargo">
+            <option *ngIf="!['Regador', 'Podador', 'Tractorista Fitosanitario', 'Agrónomo de Campo', 'Encargado de Riego', 'Enólogo'].includes(nuevoOperarioCargo)" [value]="nuevoOperarioCargo">{{ nuevoOperarioCargo }}</option>
             <option value="Regador">Regador</option>
             <option value="Podador">Podador</option>
             <option value="Tractorista Fitosanitario">Tractorista Fitosanitario</option>
@@ -1583,9 +1660,40 @@
           </select>
         </div>
       </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="opFinca">{{ i18n.t('operarios.finca') }}</label>
+          <select id="opFinca" name="opFinca" [(ngModel)]="nuevoOperarioFincaId" (ngModelChange)="cargarParcelasOperario()" [required]="nuevoOperarioCrearCuenta || operarioTieneCuenta">
+            <option [ngValue]="null">{{ i18n.t('operarios.unassigned') }}</option>
+            <option *ngFor="let f of store.fincas()" [ngValue]="f.id">{{ f.nombre }}</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="opParcela">{{ i18n.t('operarios.parcela') }}</label>
+          <select id="opParcela" name="opParcela" [(ngModel)]="nuevoOperarioParcelaId" [disabled]="!nuevoOperarioFincaId || cargandoParcelasOperario()">
+            <option [ngValue]="null">{{ i18n.t('operarios.allParcels') }}</option>
+            <option *ngFor="let p of operarioParcelas()" [ngValue]="p.id">{{ p.nombre }}</option>
+          </select>
+        </div>
+      </div>
+      <label class="account-toggle" *ngIf="!operarioTieneCuenta">
+        <input type="checkbox" name="opCuenta" [(ngModel)]="nuevoOperarioCrearCuenta" /> {{ i18n.t('operarios.account') }}
+      </label>
+      <ng-container *ngIf="nuevoOperarioCrearCuenta || operarioTieneCuenta">
+        <div class="form-group">
+          <label for="opEmail">{{ i18n.t('operarios.email') }}</label>
+          <input id="opEmail" name="opEmail" type="email" [(ngModel)]="nuevoOperarioEmail" maxlength="150" autocomplete="off" required />
+        </div>
+        <div class="form-group">
+          <label for="opPassword">{{ i18n.t('operarios.password') }}</label>
+          <input id="opPassword" name="opPassword" type="password" [(ngModel)]="nuevoOperarioPassword" minlength="10" maxlength="72" autocomplete="new-password" [required]="!operarioTieneCuenta" />
+          <small class="subtext" *ngIf="operarioTieneCuenta">{{ i18n.t('operarios.keepPassword') }}</small>
+        </div>
+        <p class="subtext">{{ i18n.t('operarios.accessNote') }}</p>
+      </ng-container>
       <div class="modal-buttons">
-        <button type="button" class="btn-secondary" (click)="mostrarModalOperario.set(false)">{{ i18n.t('common.cancel') }}</button>
-        <button type="submit" class="btn-primary-action">{{ i18n.t('common.save') }}</button>
+        <button type="button" class="btn-secondary" (click)="cerrarModalOperario()" [disabled]="guardandoOperario()">{{ i18n.t('common.cancel') }}</button>
+        <button type="submit" class="btn-primary-action" [disabled]="guardandoOperario() || cargandoParcelasOperario() || operarioForm.invalid">{{ i18n.t('common.save') }}</button>
       </div>
     </form>
   </div>

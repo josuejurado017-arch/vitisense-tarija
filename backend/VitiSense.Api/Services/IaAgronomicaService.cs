@@ -135,6 +135,9 @@ public class IaAgronomicaService
                 .OrderBy(l => l.FechaHoraUtc)
                 .ToList();
 
+            // Una parcela recien registrada sin sensores/lecturas no debe generar ordenes con valores ficticios.
+            if (lecturasP.Count == 0) continue;
+
             var serieHum = lecturasP
                 .GroupBy(l => new DateTime(l.FechaHoraUtc.Year, l.FechaHoraUtc.Month, l.FechaHoraUtc.Day, l.FechaHoraUtc.Hour, (l.FechaHoraUtc.Minute / 20) * 20, 0, DateTimeKind.Utc))
                 .OrderBy(g => g.Key)

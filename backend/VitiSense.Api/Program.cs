@@ -63,6 +63,7 @@ builder.Services.AddAuthentication(options =>
 });
 
 builder.Services.AddAuthorization();
+builder.Services.AddScoped<CampoScope>();
 
 // 4. Swagger / OpenAPI con Metadatos Agrotech y Soporte Bearer JWT
 builder.Services.AddEndpointsApiExplorer();
@@ -194,6 +195,7 @@ using (var scope = app.Services.CreateScope())
     {
         logger.LogInformation("Verificando y aplicando esquema de base de datos...");
         await db.Database.EnsureCreatedAsync();
+        await CampoSchema.ApplyAsync(db);
 
         logger.LogInformation("Sembrando datos iniciales del Valle Central de Tarija...");
         await DbInitializer.SeedAsync(db);
@@ -271,6 +273,35 @@ app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Las cuentas individuales de campo solo ven su asignacion vigente y sus ordenes.
+app.Use(async (context, next) =>
+{
+    if (context.User.IsInRole(VitiSense.Api.Models.RolesUsuario.OperarioCampo))
+    {
+        var campo = context.RequestServices.GetRequiredService<CampoScope>();
+        campo.Restringido = true; // Fallar cerrado tambien para cuentas sin asignacion.
+        var db = context.RequestServices.GetRequiredService<VitiSenseDbContext>();
+        var id = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (!int.TryParse(id, out var usuarioId))
+        {
+            context.Response.StatusCode = 401;
+            return;
+        }
+        var operario = await db.Operarios.IgnoreQueryFilters().AsNoTracking()
+            .FirstOrDefaultAsync(o => o.UsuarioId == usuarioId && o.Usuario != null && o.Usuario.Activo);
+        if (operario?.FincaId == null)
+        {
+            context.Response.StatusCode = 403;
+            await context.Response.WriteAsJsonAsync(new { mensaje = "La cuenta no tiene una finca asignada. Contacta al administrador." });
+            return;
+        }
+        campo.OperarioId = operario.Id;
+        campo.FincaId = operario.FincaId;
+        campo.ParcelaId = operario.ParcelaId;
+    }
+    await next();
+});
 
 app.MapControllers();
 app.MapFallbackToFile("index.html");

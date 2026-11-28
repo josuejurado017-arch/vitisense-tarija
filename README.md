@@ -38,6 +38,16 @@ Los vinedos del Valle Central de Tarija enfrentan tres dolores operativos critic
 
 El frontend Angular se compila directamente dentro de `backend/VitiSense.Api/public`, por lo que basta levantar el backend para servir toda la aplicacion:
 
+En Windows, para el entorno local ya preparado, ejecutar desde la raiz del proyecto:
+
+```powershell
+.\iniciar.cmd
+```
+
+Este comando encuentra el SDK instalado localmente, comprueba la instancia PostgreSQL aislada si esta configurada, compila el backend y lo deja en segundo plano en `http://localhost:5000`. Si el sistema ya esta iniciado, reutiliza esa instancia sin duplicarla. Abre el navegador y guarda registros en `%LOCALAPPDATA%\VitiSenseTarija\logs`. No requiere modificar el PATH ni mantener la terminal abierta. Para omitir el navegador: `.\iniciar.cmd -NoBrowser`.
+
+Alternativa manual (requiere SDK de .NET 8 accesible mediante `dotnet`):
+
 ```powershell
 # 1. (Opcional) Recompilar frontend si se edito frontend/src
 npm run build --prefix frontend
@@ -53,6 +63,29 @@ dotnet run --project backend\VitiSense.Api --urls "http://localhost:5000"
 ---
 
 ## 4. Modelo Comercial B2B (3 Roles RBAC) y Credenciales de Evaluacion
+
+### Gestion de personal y parcelas (Administrador / Soporte)
+
+Desde **LABORES**:
+
+- **+ NUEVO OPERARIO**: registra nombre, CI unico y cargo. Selecciona una finca y, opcionalmente, una parcela concreta (sin seleccion, cubre las parcelas de esa finca).
+- **Crear cuenta individual de acceso**: permite indicar correo unico y contrasena de al menos 10 caracteres. El rol siempre es `OperarioCampo`; este formulario nunca concede permisos de administrador. Se puede registrar personal sin cuenta desmarcando esa opcion.
+- **PERSONAL Y ASIGNACIONES → EDITAR / ASIGNAR**: asigna operarios existentes, crea su cuenta si aun no tienen y permite cambiar correo o contrasena. Una contrasena vacia conserva la anterior.
+- **+ NUEVA PARCELA**: incorpora un cuartel a la finca activa con nombre, variedad, hectareas y umbral de humedad (10–90%). **EDITAR PARCELA** permite redistribuir superficie. La suma no puede superar las hectareas de la finca; las fincas demo ya tienen toda su superficie repartida, por lo que primero debes reducir una parcela existente si quieres subdividirla.
+- **PARCELAS Y SUPERFICIE**, al inicio de LABORES y antes de la tabla de personal, muestra cada parcela con sus hectareas y el boton destacado **EDITAR SUPERFICIE**. Abre el mismo formulario de edicion para reducir hectareas y liberar superficie antes de crear otra parcela.
+- La escena 3D se actualiza al guardar. Una parcela sin sensores muestra **SIN TELEMETRIA** y no genera recomendaciones IA hasta recibir lecturas; crearla no instala ni simula hardware. Soporte debe asignarle nodos.
+
+Cada cuenta de campo accede solo a su finca, parcelas permitidas, ordenes asignadas y bitacora propia, con restricciones en servidor. El administrador mantiene el acceso general. La cuenta demo `campo@vitisense.bo` queda vinculada a Ramiro y Finca Santa Ana; el resto del personal anterior conserva sus registros y puede asignarse desde la tabla. Las nuevas cuentas y asignaciones sobreviven a los reinicios.
+
+### Verificacion automatizada
+
+Desde la raiz, con SDK .NET 8 disponible:
+
+```powershell
+dotnet run --project backend\VitiSense.Checks
+```
+
+Verifica altas, duplicados, validaciones, permisos por usuario y persistencia tras reiniciar. Crea un esquema PostgreSQL temporal propio y lo elimina al terminar, sin modificar las tablas de la aplicacion. Usa la conexion local de `appsettings.Development.json`, o `VITISENSE_CHECK_CONNECTION` para proporcionar otra conexion de pruebas con permiso de crear esquemas. No apuntar a produccion.
 
 Todas las cuentas de prueba usan la clave `Tarija2026!` y disponen de acceso rapido de 1 clic en la pantalla de inicio:
 

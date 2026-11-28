@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import {
   Alerta, AnalisisIaResponse, BenchmarkIaResponse, CrearFincaDto, FincaVinedo, GatewayDiagnostico, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreada, LaborCreate, Lectura, Lote, LoteUpsert,
-  Nodo, NodoDetalle, NodoUpsert, Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, TicketSoporteHardware,
+  Nodo, NodoDetalle, NodoUpsert, Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware,
 } from './models';
 
 /** Cliente HTTP tipado de la API monolitica (mismo origen -> rutas relativas). */
@@ -80,10 +80,13 @@ export class ApiService {
 
   // Control interno
   parcelas = (fincaId?: number | null) => this.get<Parcela[]>(`/parcelas${this.qFinca(fincaId)}`);
+  crearParcela = (p: ParcelaUpsert) => this.send<Parcela>('POST', '/parcelas', p);
+  actualizarParcela = (id: number, p: ParcelaUpsert) => this.send<Parcela>('PUT', `/parcelas/${id}`, p);
   actualizarUmbralParcela = (id: number, umbralHumedadMinPct: number) =>
     this.send<{ mensaje: string; parcelaId: number; umbralHumedadMinPct: number }>('PUT', `/parcelas/${id}/umbral`, { umbralHumedadMinPct });
-  operarios = () => this.get<Operario[]>('/operarios');
+  operarios = (fincaId?: number | null) => this.get<Operario[]>(`/operarios${this.qFinca(fincaId)}`);
   crearOperario = (o: OperarioCreate) => this.send<Operario>('POST', '/operarios', o);
+  actualizarOperario = (id: number, o: OperarioCreate) => this.send<Operario>('PUT', `/operarios/${id}`, o);
   insumos = () => this.get<Insumo[]>('/insumos');
   crearInsumo = (i: Omit<Insumo, 'id'>) => this.send<Insumo>('POST', '/insumos', i);
   actualizarInsumo = (i: Insumo) => this.send<Insumo>('PUT', `/insumos/${i.id}`, i);

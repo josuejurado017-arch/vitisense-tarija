@@ -247,20 +247,9 @@ public static class DbInitializer
         }
         await context.SaveChangesAsync();
 
-        // Detectar si la base de datos aún contiene el escenario antiguo o registros de prueba informales / duplicados heredados
-        bool requiereLimpiezaPrueba = await context.Insumos.AnyAsync(i =>
-            i.Nombre.ToLower().Contains("perro") ||
-            i.Nombre.ToLower().Contains("prueba") ||
-            i.Nombre == "Diésel B100 Motobomba" ||
-            i.Nombre == "Humus Líquido de Lombriz Orgánico" ||
-            i.Nombre == "Sulfato de Cobre Pentahidratado")
-            || await context.Labores.AnyAsync(l =>
-                l.Notas != null && (l.Notas.Contains("para este fin de semana") || l.Notas.Contains("test E2E") || l.Notas.Contains("Riego ejecutado por Ramiro Farfan")));
-
-        bool requiereMigracionKohlberg = requiereLimpiezaPrueba
-            || await context.Parcelas.AnyAsync(p =>
-                p.Nombre.Contains("Tolomosa") || p.Nombre.Contains("Uriondo") || p.Nombre.Contains("Lazaretto"))
-            || await context.Lotes.AnyAsync(l => l.CodigoLote.StartsWith("LOTE-"));
+        // Solo inicializar el escenario masivo en una base vacia. Los nombres de parcelas,
+        // insumos o notas del usuario nunca deben provocar un borrado automatico al reiniciar.
+        bool requiereMigracionKohlberg = false;
 
         // 1. Parcelas / Cuarteles Productivos — Bodegas Kohlberg (Finca Santa Ana, Tarija)
         var parcelasExistentes = await context.Parcelas.OrderBy(p => p.Id).ToListAsync();
@@ -373,7 +362,7 @@ public static class DbInitializer
         }
 
         // 3. Sembrado Masivo Realista para Bodegas Kohlberg — Finca Santa Ana
-        if (requiereMigracionKohlberg || await context.Labores.CountAsync() < 10)
+        if (requiereMigracionKohlberg || !await context.Insumos.AnyAsync())
         {
             await SeedMassiveScenarioAsync(context, requiereMigracionKohlberg);
         }
@@ -568,12 +557,25 @@ public static class DbInitializer
 
         // 8. Sembrar Finca La Cabaña (8 nodos CAB-01..CAB-08, 2 cuarteles, GW-02) y Finca El Monte (6 nodos MNT-01..MNT-06, 2 cuarteles, GW-03)
         await SeedMultiFincasKohlbergAsync(context, fincaLaCabana, fincaElMonte);
+
+        // Vincular la cuenta demo preexistente sin tocar cuentas o asignaciones creadas por el cliente.
+        var cuentaCampo = await context.Usuarios.FirstAsync(u => u.Email == "campo@vitisense.bo");
+        if (!await context.Operarios.AnyAsync(o => o.UsuarioId == cuentaCampo.Id))
+        {
+            var ramiro = await context.Operarios.FirstOrDefaultAsync(o => o.Ci == "4219803-TJ" && o.UsuarioId == null);
+            if (ramiro != null)
+            {
+                ramiro.UsuarioId = cuentaCampo.Id;
+                ramiro.FincaId ??= fincaSantaAna.Id;
+                await context.SaveChangesAsync();
+            }
+        }
     }
 
     private static async Task AsegurarFincaSantaAnaAsync(VitiSenseDbContext context, FincaVinedo santaAna)
     {
         var parcelasSa = await context.Parcelas
-            .Where(p => p.FincaId == santaAna.Id || p.Nombre.Contains("Santa Ana") || p.Nombre.Contains("Quebrada"))
+            .Where(p => p.FincaId == santaAna.Id)
             .ToListAsync();
         foreach (var p in parcelasSa) p.FincaId = santaAna.Id;
 
@@ -604,9 +606,9 @@ public static class DbInitializer
 
         foreach (var n in nodosSa)
         {
-            n.FincaId = santaAna.Id;
-            if (coordsSa.TryGetValue(n.CodigoNodo, out var c))
+            if (!n.ParcelaId.HasValue && coordsSa.TryGetValue(n.CodigoNodo, out var c))
             {
+                n.FincaId = santaAna.Id;
                 n.PosicionX3D = c.x;
                 n.PosicionZ3D = c.z;
                 n.ParcelaId = c.parcelaId;

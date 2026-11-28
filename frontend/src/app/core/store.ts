@@ -7,7 +7,7 @@ import { parcelaIdDeNodo, parsePoligono } from './layout';
 import {
   Alerta, AnalisisIaResponse, BenchmarkIaResponse, CapaCalor, CrearFincaDto, FincaVinedo, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreate, Lote, LoteUpsert, Nodo, NodoUpsert,
-  Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, TicketSoporteHardware, Toast, Vista,
+  Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware, Toast, Vista,
 } from './models';
 
 export interface HumedadParcela {
@@ -189,9 +189,10 @@ export class VitiStore {
       labores, lotes, ordenes, log, alertas, ia, bench, tickets
     ] = await Promise.all([
       this.api.nodos(fincaId), this.api.gateways(), this.api.kpis(fincaId), this.api.parcelas(fincaId),
-      this.api.operarios(), this.api.insumos(), this.api.labores(fincaId), this.api.lotes(fincaId),
+      this.api.operarios(fincaId), this.api.insumos(), this.api.labores(fincaId), this.api.lotes(fincaId),
       this.api.ordenes(fincaId), this.api.logPaquetes(40, fincaId), this.api.alertas(fincaId),
-      this.api.analisisIa(lang, fincaId), this.api.benchmarkIa(lang, fincaId),
+      this.auth.canApproveIa() ? this.api.analisisIa(lang, fincaId) : Promise.resolve(null),
+      this.auth.canApproveIa() ? this.api.benchmarkIa(lang, fincaId) : Promise.resolve(null),
       this.auth.canReportSupport() ? this.api.ticketsSoporte() : Promise.resolve([])
     ]);
     this.nodos.set(nodos); this.gateways.set(gateways); this.kpis.set(kpis);
@@ -220,6 +221,7 @@ export class VitiStore {
   }
 
   async refrescarIa(): Promise<void> {
+    if (this.auth.isOperario()) return;
     try {
       const lang = this.i18n.lang();
       const fId = this.fincaActivaId();
@@ -535,14 +537,31 @@ export class VitiStore {
     }
   }
 
-  async crearOperario(o: OperarioCreate): Promise<boolean> {
+  async crearOperario(o: OperarioCreate, id?: number): Promise<boolean> {
     try {
-      const creado = await this.api.crearOperario(o);
-      this.operarios.set(await this.api.operarios());
-      this.toast('ok', 'Operario registrado', `${creado.nombre} (${creado.cargo})`);
+      const creado = id ? await this.api.actualizarOperario(id, o) : await this.api.crearOperario(o);
+      this.operarios.set(await this.api.operarios(this.fincaActivaId()));
+      this.toast('ok', id ? 'Operario actualizado' : 'Operario registrado', `${creado.nombre} (${creado.cargo})`);
       return true;
     } catch (e) {
       this.toast('error', 'Error registrando operario', this.mensajeError(e));
+      return false;
+    }
+  }
+
+  async guardarParcela(p: ParcelaUpsert, id?: number): Promise<boolean> {
+    try {
+      if (id) await this.api.actualizarParcela(id, p);
+      else await this.api.crearParcela(p);
+      const fId = this.fincaActivaId();
+      this.fincas.set(await this.api.fincas());
+      await this.cargarDatosDeFinca(fId);
+      this.cerrarSeleccion();
+      this.cambiarFincaTick.update(v => v + 1);
+      this.toast('ok', id ? 'Parcela actualizada' : 'Parcela registrada', p.nombre);
+      return true;
+    } catch (e) {
+      this.toast('error', 'No se pudo guardar la parcela', this.mensajeError(e));
       return false;
     }
   }

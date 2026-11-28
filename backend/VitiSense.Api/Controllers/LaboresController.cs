@@ -78,7 +78,11 @@ public class LaboresController : ControllerBase
             return NotFound(new { mensaje = $"Labor de campo con ID {id} no encontrada." });
         }
 
-        return Ok(labor);
+        return Ok(new {
+            labor.Id, labor.ParcelaId, labor.OperarioId, labor.TipoLabor, labor.FechaUtc,
+            labor.Horas, labor.InsumoId, labor.CantidadUsada, labor.Notas,
+            CostoTotalBob = User.IsInRole(RolesUsuario.OperarioCampo) ? 0m : labor.CostoTotalBob
+        });
     }
 
     /// <summary>
@@ -104,6 +108,10 @@ public class LaboresController : ControllerBase
         {
             return NotFound(new { mensaje = $"Operario con ID {dto.OperarioId} no encontrado." });
         }
+
+        if ((operario.FincaId.HasValue && operario.FincaId != parcela.FincaId)
+            || (operario.ParcelaId.HasValue && operario.ParcelaId != parcela.Id))
+            return BadRequest(new { mensaje = "El operario no esta asignado a esa finca o parcela." });
 
         decimal costoCalculado = dto.CostoTotalBob ?? 0;
         InsumoAgricola? insumo = null;

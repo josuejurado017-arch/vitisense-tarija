@@ -8,6 +8,16 @@ public class Operario
     public string Nombre { get; set; } = string.Empty;
     public string Ci { get; set; } = string.Empty;
     public string Cargo { get; set; } = string.Empty; // Enólogo, Regador, Técnico Redes/Dron, Podador
+    public int? FincaId { get; set; }
+    public int? ParcelaId { get; set; }
+    public int? UsuarioId { get; set; }
+
+    [JsonIgnore]
+    public FincaVinedo? Finca { get; set; }
+    [JsonIgnore]
+    public ParcelaVinedo? Parcela { get; set; }
+    [JsonIgnore]
+    public UsuarioSistema? Usuario { get; set; }
 
     [JsonIgnore]
     public ICollection<LaborCampo> Labores { get; set; } = new List<LaborCampo>();

@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
@@ -7,7 +7,7 @@ import { I18nService } from '../core/i18n.service';
 import { LEYENDAS } from '../core/layout';
 import {
   CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo, Insumo,
-  LaborCreate, Lote, Nodo, NodoUpsert, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista
+  LaborCreate, Lote, Nodo, NodoUpsert, Operario, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista
 } from '../core/models';
 import { VitiStore } from '../core/store';
 import { codificarTrama } from '../core/trama';
@@ -19,7 +19,9 @@ import { codificarTrama } from '../core/trama';
   templateUrl: './hud.component.html',
   styleUrls: ['./hud.component.css']
 })
-export class HudComponent {
+export class HudComponent implements AfterViewInit, OnDestroy {
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  private topbarObserver?: ResizeObserver;
   readonly store = inject(VitiStore);
   readonly auth = inject(AuthService);
   readonly i18n = inject(I18nService);
@@ -55,7 +57,23 @@ export class HudComponent {
         }
       }
     });
+    effect(() => {
+      const operarios = this.store.operarios();
+      if (!operarios.some(o => o.id === Number(this.nuevaLaborOperarioId))) this.nuevaLaborOperarioId = operarios[0]?.id ?? 0;
+      if (!operarios.some(o => o.id === Number(this.nuevaOrdenOperarioId))) this.nuevaOrdenOperarioId = null;
+    });
   }
+
+  ngAfterViewInit(): void {
+    const topbar = this.host.nativeElement.querySelector<HTMLElement>('.tactical-topbar');
+    if (!topbar) return;
+    this.topbarObserver = new ResizeObserver(() => {
+      this.host.nativeElement.style.setProperty('--hud-panel-top', `${Math.ceil(topbar.getBoundingClientRect().bottom + 12)}px`);
+    });
+    this.topbarObserver.observe(topbar);
+  }
+
+  ngOnDestroy(): void { this.topbarObserver?.disconnect(); }
 
   onCambiarFinca(event: Event): void {
     const val = Number((event.target as HTMLSelectElement).value);
@@ -256,6 +274,37 @@ export class HudComponent {
   nuevoOperarioNombre = '';
   nuevoOperarioCi = '';
   nuevoOperarioCargo = 'Regador';
+  operarioEditandoId?: number;
+  nuevoOperarioFincaId: number | null = null;
+  nuevoOperarioParcelaId: number | null = null;
+  nuevoOperarioCrearCuenta = true;
+  operarioTieneCuenta = false;
+  nuevoOperarioEmail = '';
+  nuevoOperarioPassword = '';
+  readonly operarioParcelas = signal<Parcela[]>([]);
+  readonly cargandoParcelasOperario = signal(false);
+  readonly guardandoOperario = signal(false);
+
+  readonly mostrarModalParcela = signal(false);
+  readonly guardandoParcela = signal(false);
+  parcelaEditandoId?: number;
+  parcelaNombre = '';
+  parcelaVariedad = 'Syrah';
+  parcelaHectareas = 0.5;
+  parcelaUmbral = 35;
+  readonly superficieDisponible = computed(() => Math.max(0,
+    (this.store.fincaActiva()?.superficieHa ?? 0) - this.store.parcelas().reduce((sum, p) => sum + p.hectareas, 0)));
+
+  operariosParaParcela(parcelaId: number): Operario[] {
+    return this.store.operarios().filter(o => !o.parcelaId || o.parcelaId === Number(parcelaId));
+  }
+
+  sincronizarOperariosDeParcela(): void {
+    const labores = this.operariosParaParcela(this.nuevaLaborParcelaId);
+    if (!labores.some(o => o.id === Number(this.nuevaLaborOperarioId))) this.nuevaLaborOperarioId = labores[0]?.id ?? 0;
+    const ordenes = this.operariosParaParcela(this.nuevaOrdenParcelaId);
+    if (!ordenes.some(o => o.id === Number(this.nuevaOrdenOperarioId))) this.nuevaOrdenOperarioId = null;
+  }
 
   // Edicion en vivo de Umbral de Humedad de Cuarteles
   readonly editUmbralParcelaId = signal<number | null>(null);
@@ -632,26 +681,87 @@ export class HudComponent {
   }
 
   // --- Operarios de Campo & Umbral de Cuarteles -----------------------------
-  abrirModalOperario(): void {
-    this.nuevoOperarioNombre = '';
-    this.nuevoOperarioCi = '';
-    this.nuevoOperarioCargo = 'Regador';
+  abrirModalOperario(operario?: Operario): void {
+    this.operarioEditandoId = operario?.id;
+    this.nuevoOperarioNombre = operario?.nombre ?? '';
+    this.nuevoOperarioCi = operario?.ci ?? '';
+    this.nuevoOperarioCargo = operario?.cargo ?? 'Regador';
+    this.nuevoOperarioFincaId = operario?.fincaId ?? this.store.fincaActivaId();
+    this.nuevoOperarioParcelaId = operario?.parcelaId ?? null;
+    this.operarioTieneCuenta = !!operario?.tieneCuenta;
+    this.nuevoOperarioCrearCuenta = !operario || this.operarioTieneCuenta;
+    this.nuevoOperarioEmail = operario?.email ?? '';
+    this.nuevoOperarioPassword = '';
+    void this.cargarParcelasOperario(false);
     this.mostrarModalOperario.set(true);
   }
 
+  cerrarModalOperario(): void {
+    this.nuevoOperarioPassword = '';
+    this.mostrarModalOperario.set(false);
+  }
+
+  async cargarParcelasOperario(reset = true): Promise<void> {
+    if (reset) this.nuevoOperarioParcelaId = null;
+    const fincaId = this.nuevoOperarioFincaId;
+    this.operarioParcelas.set([]);
+    if (!fincaId) { this.cargandoParcelasOperario.set(false); return; }
+    this.cargandoParcelasOperario.set(true);
+    try {
+      const parcelas = await this.api.parcelas(Number(fincaId));
+      if (fincaId === this.nuevoOperarioFincaId) this.operarioParcelas.set(parcelas);
+    } catch {
+      this.store.toast('error', 'Parcelas', 'No se pudieron cargar las parcelas de la finca.');
+    } finally {
+      if (fincaId === this.nuevoOperarioFincaId) this.cargandoParcelasOperario.set(false);
+    }
+  }
+
   async guardarNuevoOperario(): Promise<void> {
+    if (this.guardandoOperario() || this.cargandoParcelasOperario()) return;
     if (!this.nuevoOperarioNombre.trim() || !this.nuevoOperarioCi.trim()) {
       this.store.toast('warn', 'Datos incompletos', 'Ingresa nombre completo y CI del operario.');
       return;
     }
-    const ok = await this.store.crearOperario({
-      nombre: this.nuevoOperarioNombre.trim(),
-      ci: this.nuevoOperarioCi.trim().toUpperCase(),
-      cargo: this.nuevoOperarioCargo.trim()
-    });
-    if (ok) {
-      this.mostrarModalOperario.set(false);
+    this.guardandoOperario.set(true);
+    try {
+      const conCuenta = this.nuevoOperarioCrearCuenta || this.operarioTieneCuenta;
+      const ok = await this.store.crearOperario({
+        nombre: this.nuevoOperarioNombre.trim(),
+        ci: this.nuevoOperarioCi.trim().toUpperCase(),
+        cargo: this.nuevoOperarioCargo.trim(),
+        fincaId: this.nuevoOperarioFincaId ? Number(this.nuevoOperarioFincaId) : null,
+        parcelaId: this.nuevoOperarioParcelaId ? Number(this.nuevoOperarioParcelaId) : null,
+        crearCuenta: conCuenta,
+        email: conCuenta ? this.nuevoOperarioEmail.trim() : undefined,
+        password: conCuenta && this.nuevoOperarioPassword ? this.nuevoOperarioPassword : undefined
+      }, this.operarioEditandoId);
+      if (ok) this.cerrarModalOperario();
+    } finally {
+      this.guardandoOperario.set(false);
     }
+  }
+
+  abrirModalParcela(parcela?: Parcela): void {
+    this.parcelaEditandoId = parcela?.id;
+    this.parcelaNombre = parcela?.nombre ?? '';
+    this.parcelaVariedad = parcela?.variedadUva ?? 'Syrah';
+    this.parcelaHectareas = parcela?.hectareas ?? Math.min(0.5, this.superficieDisponible());
+    this.parcelaUmbral = parcela?.umbralHumedadMinPct ?? 35;
+    this.mostrarModalParcela.set(true);
+  }
+
+  async guardarParcela(): Promise<void> {
+    const fincaId = this.store.fincaActivaId();
+    if (!fincaId || this.guardandoParcela()) return;
+    this.guardandoParcela.set(true);
+    try {
+      const ok = await this.store.guardarParcela({
+        fincaId, nombre: this.parcelaNombre.trim(), variedadUva: this.parcelaVariedad.trim(),
+        hectareas: Number(this.parcelaHectareas), umbralHumedadMinPct: Number(this.parcelaUmbral)
+      }, this.parcelaEditandoId);
+      if (ok) this.mostrarModalParcela.set(false);
+    } finally { this.guardandoParcela.set(false); }
   }
 
   iniciarEdicionUmbral(p: Parcela): void {
