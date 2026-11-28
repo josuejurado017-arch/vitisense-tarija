@@ -436,6 +436,7 @@
         <div class="vivo-row"><span>{{ i18n.t('vivo.humSuelo') }}</span><strong class="font-mono">{{ n.ultimaLectura?.humedadSueloCrudaPct?.toFixed(0) }} %</strong></div>
         <div class="vivo-row"><span>{{ i18n.t('vivo.sueloRaw') }}</span><strong class="font-mono">{{ n.ultimaLectura?.sueloRawAdc ?? '--' }}</strong></div>
         <div class="vivo-row vivo-row-sub"><span>{{ i18n.t('vivo.suavizada') }}</span><span class="font-mono emerald">{{ n.ultimaLectura?.humedadSueloPct?.toFixed(1) }} %</span></div>
+        <div class="calidad-aviso" *ngFor="let a of avisosCalidad(n)">{{ a }}</div>
       </ng-container>
     </div>
   </div>

@@ -111,6 +111,28 @@ export class HudComponent implements AfterViewInit, OnDestroy {
     this.cambiarCapa((event.target as HTMLSelectElement).value as CapaCalor);
   }
 
+  /**
+   * Diagnostico de calidad del dato real (ayuda a calibrar en campo): saturacion del sensor de suelo,
+   * valor crudo congelado y diferencia de temperatura del aire con los demas nodos.
+   */
+  avisosCalidad(n: Nodo): string[] {
+    const l = n.ultimaLectura;
+    if (!l || l.humedadSueloCrudaPct == null) return [];
+    const avisos: string[] = [];
+    if (l.humedadSueloCrudaPct >= 95) avisos.push(this.i18n.t('calidad.saturado'));
+    const crudos = this.store.logPaquetes()
+      .filter(p => p.codigoNodo === n.codigoNodo && p.sueloRawAdc != null)
+      .slice(0, 8)
+      .map(p => p.sueloRawAdc);
+    if (crudos.length >= 8 && crudos.every(v => v === crudos[0])) avisos.push(this.i18n.t('calidad.congelado'));
+    const otros = this.nodosVivo().filter(o => o.id !== n.id && this.esNodoReal(o) && o.ultimaLectura);
+    if (otros.length > 0) {
+      const prom = otros.reduce((a, o) => a + o.ultimaLectura!.temperaturaAmbienteC, 0) / otros.length;
+      if (Math.abs(l.temperaturaAmbienteC - prom) > 5) avisos.push(this.i18n.t('calidad.tempDiferente'));
+    }
+    return avisos;
+  }
+
   segundosDesde(utc?: string): number | null {
     if (!utc) return null;
     return Math.max(0, Math.round((this.ahoraMs() - new Date(utc).getTime()) / 1000));

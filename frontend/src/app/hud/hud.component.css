@@ -1120,6 +1120,7 @@
   pointer-events: auto;
 }
 .dash-root.dash-oculto { display: none; }
+.calidad-aviso { margin-top: 6px; padding: 6px 8px; border-left: 3px solid #D97706; background: rgba(217,119,6,.08); color: #FBBF24; font-size: .72rem; border-radius: 4px; }
 .verif-pill.verif-Verificado { color: #10B981; border-color: rgba(16,185,129,.5); }
 .verif-pill.verif-NoVerificado { color: #DC2626; border-color: rgba(220,38,38,.5); }
 .verif-pill.verif-Pendiente { color: #D97706; border-color: rgba(217,119,6,.5); }
