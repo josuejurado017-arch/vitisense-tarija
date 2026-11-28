@@ -99,7 +99,10 @@ public class IaAgronomicaService
     /// La ventana se ancla a la lectura mas reciente de esos nodos, para que fincas sin datos nuevos
     /// sigan teniendo historia. Los sensores ausentes (NULL) se promedian solo donde existen.
     /// </summary>
-    private async Task<List<LecturaTelemetria>> CargarVentanasAsync(HashSet<int> idsNodos, TimeSpan historia)
+    private Task<List<LecturaTelemetria>> CargarVentanasAsync(HashSet<int> idsNodos, TimeSpan historia)
+        => CargarVentanasAsync(_context, idsNodos, historia);
+
+    internal static async Task<List<LecturaTelemetria>> CargarVentanasAsync(VitiSenseDbContext _context, HashSet<int> idsNodos, TimeSpan historia)
     {
         if (idsNodos.Count == 0) return new List<LecturaTelemetria>();
         var ids = idsNodos.ToArray();
@@ -236,7 +239,7 @@ public class IaAgronomicaService
             double scoreMildiu = ScoreMildiu(tempAmb, humAmb, humActual, lluviaActiva);
             double scoreLobesia = (Math.Max(0, tempAmb - 10) * 2.1)
                                 + (fenologia is "Maduración" or "ListoCosecha" ? 26 : 10)
-                                + (tempSuelo is > 23 ? 16 : 4);
+                                + ((tempSuelo ?? tempAmb) > 23 ? 16 : 4);
 
             string plagaObjetivo = scoreLobesia >= scoreMildiu
                 ? (en ? "Lobesia botrana (European grapevine moth)" : "Lobesia botrana (Polilla del racimo)")

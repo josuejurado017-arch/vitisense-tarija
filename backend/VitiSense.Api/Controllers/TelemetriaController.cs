@@ -142,6 +142,20 @@ public class TelemetriaController : ControllerBase
             if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
                 alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = "RiesgoMildiu", ValorDetectado = riesgoMildiu, MensajeIdUnico = msgId, FechaHoraUtc = DateTime.UtcNow });
         }
+        // Indices con los sensores reales (aire + suelo): Oidio, Botrytis, helada y golpe de calor
+        async Task AlertaHoraria(string tipo, string prefijo, double valor)
+        {
+            var id = $"{prefijo}-{nodo.CodigoNodo}-{fechaUtc:yyyyMMddHH}";
+            if (alertas.All(a => a.MensajeIdUnico != id) && !await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == id))
+                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = tipo, ValorDetectado = valor, MensajeIdUnico = id, FechaHoraUtc = DateTime.UtcNow });
+        }
+        double riesgoOidio = AgroRiesgos.Oidio(tempAire, humAire);
+        double riesgoBotrytis = AgroRiesgos.Botrytis(tempAire, humAire, humedadSuavizada);
+        if (riesgoOidio >= AgroRiesgos.UmbralAltoPct) await AlertaHoraria("RiesgoOidio", "OIDIO", riesgoOidio);
+        if (riesgoBotrytis >= AgroRiesgos.UmbralAltoPct) await AlertaHoraria("RiesgoBotrytis", "BOTRYTIS", riesgoBotrytis);
+        if (tempAire <= AgroRiesgos.TempHeladaC) await AlertaHoraria("RiesgoHelada", "HELADA", tempAire);
+        if (tempAire >= AgroRiesgos.TempCalorC) await AlertaHoraria("EstresTermico", "CALOR", tempAire);
+
         if (humedadSuavizada > 0 && humedadSuavizada < 25.0)
         {
             var msgId = $"HIDRICO-{nodo.CodigoNodo}-{fechaUtc:yyyyMMdd}";
@@ -197,11 +211,92 @@ public class TelemetriaController : ControllerBase
             humedadSueloSuavizadaPct = humedadSuavizada,
             lecturasEnPromedio = ventana.Count,
             riesgoMildiuPct = riesgoMildiu,
+            riesgoOidioPct = riesgoOidio,
+            riesgoBotrytisPct = riesgoBotrytis,
             nivelRiesgoMildiu = en ? nivel switch { "Alto" => "High", "Moderado" => "Moderate", _ => "Low" } : nivel,
             alertasDisparadas = alertas.Select(a => a.TipoAlerta),
             riegosVerificados = riegosResueltos,
             aviso
         });
+    }
+
+    /// <summary>
+    /// Historial productivo por cuartel (Problematica P2): resume los ultimos dias de lecturas medidas
+    /// (ventanas de 20 min), riesgos agronomicos acumulados, grados-dia y el control de riegos con sensor.
+    /// No expone costos en Bs.
+    /// </summary>
+    [HttpGet("historial-cuarteles")]
+    [Authorize]
+    public async Task<IActionResult> HistorialCuarteles([FromQuery] int? fincaId = null, [FromQuery] int dias = 7)
+    {
+        dias = Math.Clamp(dias, 1, 30);
+        var desde = DateTime.UtcNow.AddDays(-dias);
+        var parcelas = await _context.Parcelas.AsNoTracking()
+            .Where(p => !fincaId.HasValue || p.FincaId == fincaId.Value)
+            .OrderBy(p => p.Id).ToListAsync();
+        var idsParcelas = parcelas.Select(p => p.Id).ToHashSet();
+        var nodos = await _context.Nodos.AsNoTracking()
+            .Where(n => n.NivelCascada > 0 && n.ParcelaId != null && idsParcelas.Contains(n.ParcelaId.Value)
+                        && n.Estado != "EnMantenimiento" && n.Estado != "Reemplazado")
+            .ToListAsync();
+        var reales = await VerificacionRiegoService.NodosRealesAsync(_context, nodos.Select(n => n.Id));
+        var ventanas = await IaAgronomicaService.CargarVentanasAsync(_context, nodos.Select(n => n.Id).ToHashSet(), TimeSpan.FromDays(dias));
+        ventanas = ventanas.Where(v => v.FechaHoraUtc >= desde).ToList();
+        var labores = await _context.Labores.AsNoTracking()
+            .Include(l => l.Insumo)
+            .Where(l => idsParcelas.Contains(l.ParcelaId) && l.FechaUtc >= desde)
+            .ToListAsync();
+        var lotes = await _context.Lotes.AsNoTracking().Where(l => idsParcelas.Contains(l.ParcelaId)).ToListAsync();
+        var paso = TimeSpan.FromMinutes(20);
+
+        var resultado = parcelas.Select(p =>
+        {
+            var idsNodosP = nodos.Where(n => n.ParcelaId == p.Id).Select(n => n.Id).ToHashSet();
+            // Una ventana por instante: promedio entre los nodos del cuartel
+            var serie = ventanas.Where(v => idsNodosP.Contains(v.NodoId))
+                .GroupBy(v => v.FechaHoraUtc)
+                .Select(g => new VentanaCuartel(
+                    g.Average(x => x.TemperaturaAmbienteC),
+                    g.Average(x => x.HumedadAmbientePct),
+                    g.Average(x => x.HumedadSueloPct)))
+                .ToList();
+            double horas = serie.Count * paso.TotalHours;
+            double HorasSi(Func<VentanaCuartel, bool> cond) => Math.Round(serie.Count(cond) * paso.TotalHours, 1);
+            var laboresP = labores.Where(l => l.ParcelaId == p.Id).ToList();
+            var riegos = laboresP.Where(l => VerificacionRiegoService.EsRiego(l.TipoLabor)).ToList();
+            var lote = lotes.FirstOrDefault(l => l.ParcelaId == p.Id);
+            return new
+            {
+                parcelaId = p.Id,
+                parcela = p.Nombre,
+                variedad = p.VariedadUva,
+                lote = lote?.CodigoLote,
+                gradosBrix = lote?.GradosBrixActuales,
+                fenologia = lote?.EstadoFenologico,
+                nodosReales = idsNodosP.Count(id => reales.Contains(id)),
+                horasDatos = Math.Round(horas, 1),
+                humedadSueloPromPct = serie.Count > 0 ? Math.Round(serie.Average(x => x.Suelo), 1) : (double?)null,
+                humedadSueloMinPct = serie.Count > 0 ? Math.Round(serie.Min(x => x.Suelo), 1) : (double?)null,
+                humedadSueloMaxPct = serie.Count > 0 ? Math.Round(serie.Max(x => x.Suelo), 1) : (double?)null,
+                gradosDia = Math.Round(serie.Sum(x => AgroRiesgos.GradosDia(x.Temp, paso)), 2),
+                horasRiesgoMildiu = HorasSi(x => AgroRiesgos.Mildiu(x.Temp, x.HumAire, x.Suelo) >= AgroRiesgos.UmbralAltoPct),
+                horasRiesgoOidio = HorasSi(x => AgroRiesgos.Oidio(x.Temp, x.HumAire) >= AgroRiesgos.UmbralAltoPct),
+                horasRiesgoBotrytis = HorasSi(x => AgroRiesgos.Botrytis(x.Temp, x.HumAire, x.Suelo) >= AgroRiesgos.UmbralAltoPct),
+                horasHelada = HorasSi(x => x.Temp <= AgroRiesgos.TempHeladaC),
+                horasCalor = HorasSi(x => x.Temp >= AgroRiesgos.TempCalorC),
+                riegos = riegos.Count,
+                riegosVerificados = riegos.Count(l => l.VerificacionSensor == VerificacionRiegoService.Verificado),
+                riegosNoVerificados = riegos.Count(l => l.VerificacionSensor == VerificacionRiegoService.NoVerificado),
+                riegosPendientes = riegos.Count(l => l.VerificacionSensor == VerificacionRiegoService.Pendiente),
+                aplicacionesFitosanitarias = laboresP.Count(l => l.TipoLabor.Contains("Fitosanitario", StringComparison.OrdinalIgnoreCase)),
+                insumos = laboresP.Where(l => l.Insumo != null)
+                    .GroupBy(l => new { l.Insumo!.Nombre, l.Insumo.Unidad })
+                    .Select(g => new { nombre = g.Key.Nombre, unidad = g.Key.Unidad, cantidad = Math.Round(g.Sum(x => x.CantidadUsada), 2) })
+                    .ToList()
+            };
+        }).ToList();
+
+        return Ok(new { dias, desdeUtc = desde, cuarteles = resultado });
     }
 
     /// <summary>"V-01", "v01", "V_1", 1 o "1" se normalizan a "V-01"; otros codigos se respetan en mayusculas.</summary>
@@ -251,4 +346,7 @@ public class TelemetriaController : ControllerBase
 
         return utc > ahora.AddMinutes(5) ? ahora : utc;
     }
+
+    /// <summary>Promedio de los nodos de un cuartel en una ventana de 20 min.</summary>
+    private readonly record struct VentanaCuartel(double Temp, double HumAire, double Suelo);
 }
