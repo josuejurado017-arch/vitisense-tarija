@@ -68,7 +68,9 @@ public class DashboardController : ControllerBase
 
             TemperaturaAmbientePromedioC = ultimasLecturas.Count > 0 ? Math.Round(ultimasLecturas.Average(l => l.TemperaturaAmbienteC), 1) : 0,
             HumedadAmbientePromedioPct = ultimasLecturas.Count > 0 ? Math.Round(ultimasLecturas.Average(l => l.HumedadAmbientePct), 1) : 0,
-            TemperaturaSueloPromedioC = ultimasLecturas.Count > 0 ? Math.Round(ultimasLecturas.Average(l => l.TemperaturaSueloC), 1) : 0,
+            TemperaturaSueloPromedioC = ultimasLecturas.Any(l => l.TemperaturaSueloC.HasValue)
+                ? Math.Round(ultimasLecturas.Where(l => l.TemperaturaSueloC.HasValue).Average(l => l.TemperaturaSueloC!.Value), 1)
+                : 0,
             HumedadSueloPromedioPct = ultimasLecturas.Count > 0 ? Math.Round(ultimasLecturas.Average(l => l.HumedadSueloPct), 1) : 0,
 
             TotalAlertasActivas = alertas.Count,

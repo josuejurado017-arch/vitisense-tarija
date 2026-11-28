@@ -162,15 +162,17 @@ public class IaAgronomicaService
                 .ToList();
 
             double humActual = ultimas.Count > 0 ? Math.Round(ultimas.Average(l => l.HumedadSueloPct), 1) : 40.0;
-            double tempSuelo = ultimas.Count > 0 ? Math.Round(ultimas.Average(l => l.TemperaturaSueloC), 1) : 20.0;
+            // Sin sonda de suelo (nodos del enlace live) la temperatura radicular queda sin dato: no se inventa
+            var tempsSuelo = ultimas.Where(l => l.TemperaturaSueloC.HasValue).Select(l => l.TemperaturaSueloC!.Value).ToList();
+            double? tempSuelo = tempsSuelo.Count > 0 ? Math.Round(tempsSuelo.Average(), 1) : null;
             double tempAmb = ultimas.Count > 0 ? Math.Round(ultimas.Average(l => l.TemperaturaAmbienteC), 1) : 24.0;
             double humAmb = ultimas.Count > 0 ? Math.Round(ultimas.Average(l => l.HumedadAmbientePct), 1) : 42.0;
 
             var limiteLluviaReciente = DateTime.UtcNow.AddHours(-3);
-            double lluviaActualMm = ultimas.Count > 0 ? ultimas.Max(l => l.LluviaMm) : 0.0;
+            double lluviaActualMm = ultimas.Count > 0 ? ultimas.Max(l => l.LluviaMm ?? 0.0) : 0.0;
             double lluviaRecienteMm = lecturasP
                 .Where(l => l.FechaHoraUtc >= limiteLluviaReciente)
-                .Select(l => l.LluviaMm)
+                .Select(l => l.LluviaMm ?? 0.0)
                 .DefaultIfEmpty(0.0)
                 .Max();
             double lluviaEfectivaMm = Math.Round(Math.Max(lluviaActualMm, lluviaRecienteMm), 2);
@@ -198,7 +200,7 @@ public class IaAgronomicaService
             double scoreMildiu = ScoreMildiu(tempAmb, humAmb, humActual, lluviaActiva);
             double scoreLobesia = (Math.Max(0, tempAmb - 10) * 2.1)
                                 + (fenologia is "Maduración" or "ListoCosecha" ? 26 : 10)
-                                + (tempSuelo > 23 ? 16 : 4);
+                                + (tempSuelo is > 23 ? 16 : 4);
 
             string plagaObjetivo = scoreLobesia >= scoreMildiu
                 ? (en ? "Lobesia botrana (European grapevine moth)" : "Lobesia botrana (Polilla del racimo)")
@@ -417,7 +419,7 @@ public class IaAgronomicaService
                     TempSuelo = g.Average(x => x.TemperaturaSueloC),
                     TempAmb = g.Average(x => x.TemperaturaAmbienteC),
                     HumAmb = g.Average(x => x.HumedadAmbientePct),
-                    LluviaMm = g.Max(x => x.LluviaMm)
+                    LluviaMm = g.Max(x => x.LluviaMm) ?? 0.0
                 })
                 .ToList();
 
@@ -434,7 +436,7 @@ public class IaAgronomicaService
                 double proyeccion24h = v.Hum + Math.Clamp(pendienteHora * 12.0, -5.0, 2.0) - (vpd * kc * 1.1) + aporteLluvia;
                 bool riegoIa = v.LluviaMm <= 2.0 && proyeccion24h < umbralRdi;
 
-                bool necesidadReal = v.LluviaMm <= 2.0 && (v.Hum < umbralRdi || (proyeccion24h < umbralRdi - 1.5 && v.TempSuelo > 22.5));
+                bool necesidadReal = v.LluviaMm <= 2.0 && (v.Hum < umbralRdi || (proyeccion24h < umbralRdi - 1.5 && v.TempSuelo is > 22.5));
 
                 if (riegoTradicional && !necesidadReal) fpTradicional++;
                 if (riegoIa && !necesidadReal) fpIa++;

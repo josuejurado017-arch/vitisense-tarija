@@ -69,10 +69,10 @@ public class TelemetriaController : ControllerBase
 
         if (dto.HumedadSuelo is not { } humedadCruda || humedadCruda < 0 || humedadCruda > 100)
             return BadRequest(new { mensaje = T("humedad_suelo es obligatoria y debe estar entre 0 y 100.", "humedad_suelo is required and must be between 0 and 100.") });
-        if (dto.HumedadAire is < 0 or > 100)
-            return BadRequest(new { mensaje = T("humedad_aire debe estar entre 0 y 100.", "humedad_aire must be between 0 and 100.") });
-        if (dto.TemperaturaAire is < -30 or > 70)
-            return BadRequest(new { mensaje = T("temperatura_aire fuera de rango fisico (-30 a 70 C).", "temperatura_aire out of physical range (-30 to 70 C).") });
+        if (dto.HumedadAire is not { } humAire || humAire < 0 || humAire > 100)
+            return BadRequest(new { mensaje = T("humedad_aire (hum_aire) es obligatoria y debe estar entre 0 y 100.", "humedad_aire (hum_aire) is required and must be between 0 and 100.") });
+        if (dto.TemperaturaAire is not { } tempAire || tempAire < -30 || tempAire > 70)
+            return BadRequest(new { mensaje = T("temperatura_aire (temp_aire) es obligatoria y debe estar entre -30 y 70 C.", "temperatura_aire (temp_aire) is required and must be between -30 and 70 C.") });
 
         var nodo = await _context.Nodos.Include(n => n.Finca).FirstOrDefaultAsync(n => n.CodigoNodo.ToUpper() == codigo);
         if (nodo == null)
@@ -100,17 +100,14 @@ public class TelemetriaController : ControllerBase
             .Where(l => l.NodoId == nodo.Id && l.FechaHoraUtc < fechaUtc)
             .OrderByDescending(l => l.FechaHoraUtc)
             .Take(VentanaPromedioMovil - 1)
-            .Select(l => new { l.HumedadSueloCrudaPct, l.HumedadSueloPct, l.TemperaturaSueloC, l.TemperaturaAmbienteC, l.HumedadAmbientePct, l.VoltajeBateria, l.LluviaMm })
+            .Select(l => new { l.HumedadSueloCrudaPct, l.HumedadSueloPct })
             .ToListAsync();
 
         var ventana = new List<double> { humedadCruda };
         ventana.AddRange(anteriores.Select(a => a.HumedadSueloCrudaPct ?? a.HumedadSueloPct));
         double humedadSuavizada = Math.Round(ventana.Average(), 2);
 
-        var previa = anteriores.FirstOrDefault();
-        double tempAire = dto.TemperaturaAire ?? previa?.TemperaturaAmbienteC ?? 20.0;
-        double humAire = dto.HumedadAire ?? previa?.HumedadAmbientePct ?? 50.0;
-        bool lluviaActiva = (previa?.LluviaMm ?? 0) > 2.0;
+        const bool lluviaActiva = false; // El nodo no tiene pluviometro: no se asume lluvia
 
         // 5. Riesgo de Mildiu con la misma formula del motor IA local (USD 0.00)
         double riesgoMildiu = Math.Round(Math.Clamp(IaAgronomicaService.ScoreMildiu(tempAire, humAire, humedadSuavizada, lluviaActiva), 0.0, 95.0), 1);
@@ -118,7 +115,6 @@ public class TelemetriaController : ControllerBase
 
         byte flags = 0b00000100; // Sync OK
         if (humedadSuavizada < 35.0) flags |= 0b00000010; // Deficit hidrico
-        if (nodo.PorcentajeBateria < 40) flags |= 0b00000001; // Bateria baja
 
         var lectura = new LecturaTelemetria
         {
@@ -129,11 +125,11 @@ public class TelemetriaController : ControllerBase
             SueloRawAdc = dto.SueloRaw,
             TemperaturaAmbienteC = Math.Round(tempAire, 2),
             HumedadAmbientePct = Math.Round(humAire, 2),
-            // El nodo V-01 no trae sonda de suelo ni bateria: se conserva el ultimo valor conocido
-            TemperaturaSueloC = previa?.TemperaturaSueloC ?? Math.Round(tempAire, 2),
-            VoltajeBateria = previa?.VoltajeBateria ?? 0.0,
-            GasHumoPpm = 0.0,
-            LluviaMm = 0.0,
+            // Solo datos reales del hardware: sin sonda de suelo, MQ-2, pluviometro ni bateria -> NULL
+            TemperaturaSueloC = null,
+            VoltajeBateria = null,
+            GasHumoPpm = null,
+            LluviaMm = null,
             FlagsEstado = flags
         };
         await _context.Lecturas.AddAsync(lectura);

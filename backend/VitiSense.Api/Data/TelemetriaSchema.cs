@@ -4,12 +4,17 @@ namespace VitiSense.Api.Data;
 
 public static class TelemetriaSchema
 {
-    // Columnas opcionales del enlace live de hardware; no alteran lecturas existentes.
+    // Columnas opcionales del enlace live de hardware. Los sensores que el nodo fisico no tiene
+    // (sonda de suelo, MQ-2, pluviometro, bateria) se guardan como NULL en vez de inventarse.
     public static async Task ApplyAsync(VitiSenseDbContext db)
     {
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE "Lecturas" ADD COLUMN IF NOT EXISTS "HumedadSueloCrudaPct" double precision;
             ALTER TABLE "Lecturas" ADD COLUMN IF NOT EXISTS "SueloRawAdc" integer;
+            ALTER TABLE "Lecturas" ALTER COLUMN "TemperaturaSueloC" DROP NOT NULL;
+            ALTER TABLE "Lecturas" ALTER COLUMN "GasHumoPpm" DROP NOT NULL;
+            ALTER TABLE "Lecturas" ALTER COLUMN "LluviaMm" DROP NOT NULL;
+            ALTER TABLE "Lecturas" ALTER COLUMN "VoltajeBateria" DROP NOT NULL;
             """);
     }
 }
