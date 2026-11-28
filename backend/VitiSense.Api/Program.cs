@@ -227,7 +227,6 @@ using (var scope = app.Services.CreateScope())
     {
         logger.LogInformation("Verificando y aplicando esquema de base de datos...");
         await db.Database.EnsureCreatedAsync();
-        await CampoSchema.ApplyAsync(db);
 
         // Supabase ya trae tablas propias (auth, storage), por lo que EnsureCreated asume
         // que la base existe y no crea el esquema VitiSense. Se crean las tablas del modelo
@@ -244,6 +243,10 @@ using (var scope = app.Services.CreateScope())
                 await db.Database.GetService<IRelationalDatabaseCreator>().CreateTablesAsync();
             }
         }
+
+        // Migraciones aditivas e idempotentes: siempre despues de que existan las tablas del modelo
+        await CampoSchema.ApplyAsync(db);
+        await TelemetriaSchema.ApplyAsync(db);
 
         logger.LogInformation("Sembrando datos iniciales del Valle Central de Tarija...");
         await DbInitializer.SeedAsync(db);

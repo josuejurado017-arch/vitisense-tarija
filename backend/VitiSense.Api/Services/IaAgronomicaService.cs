@@ -6,6 +6,16 @@ namespace VitiSense.Api.Services;
 
 public class IaAgronomicaService
 {
+    /// <summary>
+    /// Puntaje epidemiologico de Mildiu (Plasmopara viticola): temperatura optima 17-27 C,
+    /// humedad relativa del aire, humedad del suelo y lluvia activa. Sin acotar (el llamador decide el rango).
+    /// </summary>
+    public static double ScoreMildiu(double tempAmbC, double humAmbPct, double humSueloPct, bool lluviaActiva)
+        => (tempAmbC >= 17 && tempAmbC <= 27 ? 32 : 12)
+           + Math.Max(0, (humAmbPct - 36) * 1.4)
+           + (humSueloPct > 44 ? 18 : 6)
+           + (lluviaActiva ? 14 : 0);
+
     private readonly VitiSenseDbContext _context;
 
     public IaAgronomicaService(VitiSenseDbContext context)
@@ -185,10 +195,7 @@ public class IaAgronomicaService
             double hum24h = Math.Round(Math.Clamp(humActual - tasaPerdidaDiaPct + aporteLluvia24h, 18.0, 65.0), 1);
             double hum48h = Math.Round(Math.Clamp(humActual - (tasaPerdidaDiaPct * 1.85) + aporteLluvia48h, 16.0, 65.0), 1);
 
-            double scoreMildiu = (tempAmb >= 17 && tempAmb <= 27 ? 32 : 12)
-                               + Math.Max(0, (humAmb - 36) * 1.4)
-                               + (humActual > 44 ? 18 : 6)
-                               + (lluviaActiva ? 14 : 0);
+            double scoreMildiu = ScoreMildiu(tempAmb, humAmb, humActual, lluviaActiva);
             double scoreLobesia = (Math.Max(0, tempAmb - 10) * 2.1)
                                 + (fenologia is "Maduración" or "ListoCosecha" ? 26 : 10)
                                 + (tempSuelo > 23 ? 16 : 4);

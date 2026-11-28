@@ -94,6 +94,7 @@ const DICCIONARIO: Record<Idioma, Record<string, string>> = {
     'alertType.IncendioFlooding': 'Incendio perimetral MQ-2',
     'alertType.EstresHidricoSevero': 'Estres hidrico severo',
     'alertType.BateriaCritica': 'Bateria critica',
+    'alertType.RiesgoMildiu': 'Riesgo alto de Mildiu',
 
     // Resumen y Trazabilidad de Lotes (P2)
     'resumen.badge': 'M1 · P2 HISTORIAL PRODUCTIVO',
@@ -563,6 +564,7 @@ const DICCIONARIO: Record<Idioma, Record<string, string>> = {
     'alertType.IncendioFlooding': 'MQ-2 perimeter fire',
     'alertType.EstresHidricoSevero': 'Severe water stress',
     'alertType.BateriaCritica': 'Critical battery',
+    'alertType.RiesgoMildiu': 'High downy mildew risk',
 
     // Lot Summary and Traceability (P2)
     'resumen.badge': 'M1 · P2 PRODUCTION HISTORY',
@@ -979,6 +981,7 @@ const ENUM_EN: Record<string, string> = {
   IncendioFlooding: 'Wildfire Flooding',
   EstresHidricoSevero: 'Severe Water Stress',
   BateriaCritica: 'Critical Battery',
+  RiesgoMildiu: 'High Downy Mildew Risk',
   DerivaSincronia: 'Sync Drift',
   Abierto: 'Open',
   Resuelto: 'Resolved',

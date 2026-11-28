@@ -11,7 +11,7 @@ public class AlertaPerimetral
     public NodoCampo? NodoOrigen { get; set; }
 
     public DateTime FechaHoraUtc { get; set; } = DateTime.UtcNow;
-    public string TipoAlerta { get; set; } = string.Empty; // IncendioFlooding, EstresHidricoSevero, BateriaCritica, DerivaSincronia
+    public string TipoAlerta { get; set; } = string.Empty; // IncendioFlooding, EstresHidricoSevero, BateriaCritica, DerivaSincronia, RiesgoMildiu
     public double ValorDetectado { get; set; }
     public string MensajeIdUnico { get; set; } = string.Empty; // Deduplicación flooding fuera de ciclo
     public bool Atendida { get; set; } = false;

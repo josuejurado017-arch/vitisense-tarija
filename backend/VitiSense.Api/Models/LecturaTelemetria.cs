@@ -21,4 +21,9 @@ public class LecturaTelemetria
     public double LluviaMm { get; set; }          // Sensor de lluvia / pluviometro (mm/h, 0.0 en seco)
     public double VoltajeBateria { get; set; }    // 3.0V - 4.2V
     public byte FlagsEstado { get; set; }         // Bitmask telemetría
+
+    // Enlace live de hardware (/api/telemetria/nodo-live): HumedadSueloPct guarda el valor suavizado
+    // (promedio movil de 5 lecturas) y estos campos conservan el dato crudo del sensor.
+    public double? HumedadSueloCrudaPct { get; set; }
+    public int? SueloRawAdc { get; set; }
 }

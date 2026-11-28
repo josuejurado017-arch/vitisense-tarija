@@ -1,0 +1,248 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using VitiSense.Api.Data;
+using VitiSense.Api.DTOs;
+using VitiSense.Api.Models;
+using VitiSense.Api.Services;
+
+namespace VitiSense.Api.Controllers;
+
+/// <summary>
+/// Enlace directo de hardware a produccion: recibe lecturas de nodos fisicos reenviadas por el puente
+/// (firmware/bridge_render.py), suaviza la humedad de suelo, evalua riesgo de Mildiu y persiste en PostgreSQL.
+/// </summary>
+[ApiController]
+[Route("api/[controller]")]
+[AllowAnonymous]
+public class TelemetriaController : ControllerBase
+{
+    private const string ApiKeyHeader = "X-Gateway-ApiKey";
+    private const int VentanaPromedioMovil = 5;
+    private const double UmbralAlertaMildiuPct = 75.0;
+    private static readonly Regex CodigoConNumero = new(@"^([A-Za-z]+)[-_ ]?(\d{1,3})$", RegexOptions.Compiled);
+
+    private readonly VitiSenseDbContext _context;
+    private readonly ILogger<TelemetriaController> _logger;
+
+    public TelemetriaController(VitiSenseDbContext context, ILogger<TelemetriaController> logger)
+    {
+        _context = context;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Ingesta en vivo de un nodo fisico (ej. V-01). Exige X-Gateway-ApiKey solo si la variable de entorno
+    /// GATEWAY_API_KEY esta definida. Idempotente por (nodo, fecha_hora): un reenvio no duplica lecturas.
+    /// </summary>
+    [HttpPost("nodo-live")]
+    public async Task<IActionResult> NodoLive([FromBody] NodoLiveDto? dto, [FromQuery] string? lang = "es")
+    {
+        bool en = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+        string T(string es, string eng) => en ? eng : es;
+
+        // 1. Validacion opcional de clave del gateway / puente
+        var claveEsperada = Environment.GetEnvironmentVariable("GATEWAY_API_KEY");
+        if (!string.IsNullOrWhiteSpace(claveEsperada))
+        {
+            var recibida = Request.Headers[ApiKeyHeader].FirstOrDefault()?.Trim() ?? string.Empty;
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(claveEsperada.Trim()), Encoding.UTF8.GetBytes(recibida)))
+            {
+                _logger.LogWarning("nodo-live rechazado: {Header} ausente o invalida.", ApiKeyHeader);
+                return Unauthorized(new { mensaje = T($"{ApiKeyHeader} ausente o invalida.", $"Missing or invalid {ApiKeyHeader}.") });
+            }
+        }
+
+        // 2. Validacion del payload
+        if (dto == null)
+            return BadRequest(new { mensaje = T("Cuerpo JSON vacio o invalido.", "Empty or invalid JSON body.") });
+
+        var codigo = NormalizarCodigoNodo(dto.NodoId);
+        if (codigo == null)
+            return BadRequest(new { mensaje = T("nodo_id es obligatorio (ej. \"V-01\" o 1).", "nodo_id is required (e.g. \"V-01\" or 1).") });
+
+        if (dto.HumedadSuelo is not { } humedadCruda || humedadCruda < 0 || humedadCruda > 100)
+            return BadRequest(new { mensaje = T("humedad_suelo es obligatoria y debe estar entre 0 y 100.", "humedad_suelo is required and must be between 0 and 100.") });
+        if (dto.HumedadAire is < 0 or > 100)
+            return BadRequest(new { mensaje = T("humedad_aire debe estar entre 0 y 100.", "humedad_aire must be between 0 and 100.") });
+        if (dto.TemperaturaAire is < -30 or > 70)
+            return BadRequest(new { mensaje = T("temperatura_aire fuera de rango fisico (-30 a 70 C).", "temperatura_aire out of physical range (-30 to 70 C).") });
+
+        var nodo = await _context.Nodos.Include(n => n.Finca).FirstOrDefaultAsync(n => n.CodigoNodo.ToUpper() == codigo);
+        if (nodo == null)
+        {
+            _logger.LogWarning("nodo-live descartado: nodo {Codigo} no registrado.", codigo);
+            return NotFound(new { mensaje = T($"El nodo {codigo} no esta registrado. Registralo en HARDWARE / IPS.", $"Node {codigo} is not registered. Register it in HARDWARE / IPS.") });
+        }
+
+        var fechaUtc = ParsearFechaUtc(dto.FechaHora);
+
+        // 3. Idempotencia: el puente puede reenviar la misma lectura tras un corte o reinicio
+        if (await _context.Lecturas.AnyAsync(l => l.NodoId == nodo.Id && l.FechaHoraUtc == fechaUtc))
+        {
+            return Ok(new
+            {
+                mensaje = T("Lectura ya registrada; se omitio el duplicado.", "Reading already stored; duplicate skipped."),
+                duplicado = true,
+                nodo = nodo.CodigoNodo,
+                fechaHoraUtc = fechaUtc
+            });
+        }
+
+        // 4. Promedio movil de las ultimas 5 lecturas crudas de humedad de suelo (incluida la actual)
+        var anteriores = await _context.Lecturas
+            .Where(l => l.NodoId == nodo.Id && l.FechaHoraUtc < fechaUtc)
+            .OrderByDescending(l => l.FechaHoraUtc)
+            .Take(VentanaPromedioMovil - 1)
+            .Select(l => new { l.HumedadSueloCrudaPct, l.HumedadSueloPct, l.TemperaturaSueloC, l.TemperaturaAmbienteC, l.HumedadAmbientePct, l.VoltajeBateria, l.LluviaMm })
+            .ToListAsync();
+
+        var ventana = new List<double> { humedadCruda };
+        ventana.AddRange(anteriores.Select(a => a.HumedadSueloCrudaPct ?? a.HumedadSueloPct));
+        double humedadSuavizada = Math.Round(ventana.Average(), 2);
+
+        var previa = anteriores.FirstOrDefault();
+        double tempAire = dto.TemperaturaAire ?? previa?.TemperaturaAmbienteC ?? 20.0;
+        double humAire = dto.HumedadAire ?? previa?.HumedadAmbientePct ?? 50.0;
+        bool lluviaActiva = (previa?.LluviaMm ?? 0) > 2.0;
+
+        // 5. Riesgo de Mildiu con la misma formula del motor IA local (USD 0.00)
+        double riesgoMildiu = Math.Round(Math.Clamp(IaAgronomicaService.ScoreMildiu(tempAire, humAire, humedadSuavizada, lluviaActiva), 0.0, 95.0), 1);
+        string nivel = riesgoMildiu >= UmbralAlertaMildiuPct ? "Alto" : riesgoMildiu >= 55 ? "Moderado" : "Bajo";
+
+        byte flags = 0b00000100; // Sync OK
+        if (humedadSuavizada < 35.0) flags |= 0b00000010; // Deficit hidrico
+        if (nodo.PorcentajeBateria < 40) flags |= 0b00000001; // Bateria baja
+
+        var lectura = new LecturaTelemetria
+        {
+            NodoId = nodo.Id,
+            FechaHoraUtc = fechaUtc,
+            HumedadSueloPct = humedadSuavizada,
+            HumedadSueloCrudaPct = Math.Round(humedadCruda, 2),
+            SueloRawAdc = dto.SueloRaw,
+            TemperaturaAmbienteC = Math.Round(tempAire, 2),
+            HumedadAmbientePct = Math.Round(humAire, 2),
+            // El nodo V-01 no trae sonda de suelo ni bateria: se conserva el ultimo valor conocido
+            TemperaturaSueloC = previa?.TemperaturaSueloC ?? Math.Round(tempAire, 2),
+            VoltajeBateria = previa?.VoltajeBateria ?? 0.0,
+            GasHumoPpm = 0.0,
+            LluviaMm = 0.0,
+            FlagsEstado = flags
+        };
+        await _context.Lecturas.AddAsync(lectura);
+
+        // 6. Alertas agronomicas deduplicadas por MensajeIdUnico
+        var alertas = new List<AlertaPerimetral>();
+        if (riesgoMildiu >= UmbralAlertaMildiuPct)
+        {
+            var msgId = $"MILDIU-{nodo.CodigoNodo}-{fechaUtc:yyyyMMddHH}";
+            if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
+                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = "RiesgoMildiu", ValorDetectado = riesgoMildiu, MensajeIdUnico = msgId, FechaHoraUtc = DateTime.UtcNow });
+        }
+        if (humedadSuavizada > 0 && humedadSuavizada < 25.0)
+        {
+            var msgId = $"HIDRICO-{nodo.CodigoNodo}-{fechaUtc:yyyyMMdd}";
+            if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
+                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = "EstresHidricoSevero", ValorDetectado = humedadSuavizada, MensajeIdUnico = msgId, FechaHoraUtc = DateTime.UtcNow });
+        }
+        if (alertas.Count > 0) await _context.Alertas.AddRangeAsync(alertas);
+
+        // 7. Estado vivo del nodo y del gateway de su finca (no se reactiva un nodo en mantenimiento)
+        string? aviso = null;
+        if (nodo.Estado is "EnMantenimiento" or "Reemplazado")
+            aviso = T($"El nodo {nodo.CodigoNodo} esta en estado {nodo.Estado}: la lectura se guardo pero no aporta al mapa ni a la IA.",
+                      $"Node {nodo.CodigoNodo} is {nodo.Estado}: the reading was stored but does not feed the map or the AI.");
+        else if (nodo.Estado != "AlertaIncendio")
+            nodo.Estado = "Activo";
+
+        var codigoGw = nodo.Finca?.GatewayAsignado;
+        if (!string.IsNullOrWhiteSpace(codigoGw))
+        {
+            var gw = await _context.Gateways.FirstOrDefaultAsync(g => g.CodigoGateway == codigoGw);
+            if (gw != null)
+            {
+                gw.UltimaConexionUtc = DateTime.UtcNow;
+                gw.Estado = "EnLinea";
+            }
+        }
+
+        await _context.SaveChangesAsync();
+
+        if (!string.IsNullOrWhiteSpace(dto.Finca) && nodo.Finca != null &&
+            !nodo.Finca.Nombre.Contains(dto.Finca.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(nodo.Finca.Codigo, dto.Finca.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning("nodo-live: finca declarada '{Declarada}' no coincide con la registrada '{Registrada}' para {Nodo}.", dto.Finca, nodo.Finca.Nombre, nodo.CodigoNodo);
+        }
+
+        return StatusCode(201, new
+        {
+            mensaje = T("Lectura en vivo registrada.", "Live reading stored."),
+            duplicado = false,
+            nodo = nodo.CodigoNodo,
+            finca = nodo.Finca?.Nombre,
+            fechaHoraUtc = fechaUtc,
+            humedadSueloCrudaPct = lectura.HumedadSueloCrudaPct,
+            humedadSueloSuavizadaPct = humedadSuavizada,
+            lecturasEnPromedio = ventana.Count,
+            riesgoMildiuPct = riesgoMildiu,
+            nivelRiesgoMildiu = en ? nivel switch { "Alto" => "High", "Moderado" => "Moderate", _ => "Low" } : nivel,
+            alertasDisparadas = alertas.Select(a => a.TipoAlerta),
+            aviso
+        });
+    }
+
+    /// <summary>"V-01", "v01", "V_1", 1 o "1" se normalizan a "V-01"; otros codigos se respetan en mayusculas.</summary>
+    private static string? NormalizarCodigoNodo(JsonElement valor)
+    {
+        string? texto = valor.ValueKind switch
+        {
+            JsonValueKind.String => valor.GetString(),
+            JsonValueKind.Number => valor.TryGetInt32(out var n) ? n.ToString(CultureInfo.InvariantCulture) : null,
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(texto)) return null;
+        texto = texto.Trim().ToUpperInvariant();
+
+        if (int.TryParse(texto, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numero) && numero > 0)
+            return $"V-{numero:00}";
+
+        var m = CodigoConNumero.Match(texto);
+        return m.Success ? $"{m.Groups[1].Value}-{int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture):00}" : texto;
+    }
+
+    /// <summary>
+    /// ISO 8601 con zona se respeta; sin zona se asume hora local de Bolivia (UTC-4, configurable con
+    /// TELEMETRIA_UTC_OFFSET_HORAS). Fechas ausentes, invalidas o adelantadas mas de 5 min usan la hora del servidor.
+    /// </summary>
+    private static DateTime ParsearFechaUtc(string? texto)
+    {
+        var ahora = DateTime.UtcNow;
+        if (string.IsNullOrWhiteSpace(texto)) return ahora;
+
+        DateTime utc;
+        if (DateTimeOffset.TryParse(texto, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto) &&
+            (texto.EndsWith('Z') || Regex.IsMatch(texto, @"[+-]\d{2}:?\d{2}$")))
+        {
+            utc = dto.UtcDateTime;
+        }
+        else if (DateTime.TryParse(texto, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        {
+            var offsetHoras = double.TryParse(Environment.GetEnvironmentVariable("TELEMETRIA_UTC_OFFSET_HORAS"),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var h) ? h : -4.0;
+            utc = DateTime.SpecifyKind(local.AddHours(-offsetHoras), DateTimeKind.Utc);
+        }
+        else
+        {
+            return ahora;
+        }
+
+        return utc > ahora.AddMinutes(5) ? ahora : utc;
+    }
+}
