@@ -114,3 +114,28 @@ node frontend/scripts/check-telegram-status.cjs
 ```
 
 **Falta exactamente:** introducir el token nuevo autorizado localmente, reiniciar API, confirmar que getMe devuelve NovaCore314bot, consultar getWebhookInfo y getUpdates reales con un único receptor, y contar con los tres participantes. No falta implementar autorregistro ni relajar permisos; eso está expresamente prohibido.
+
+## Actualización: silencio después de compartir contacto (28/11/2026)
+
+Los apartados de «resultado real actual» anteriores corresponden a la preparación inicial,
+no al estado posterior a la configuración privada hecha por los participantes.
+
+- Se comprobó en la API operativa: bot `NovaCore314bot`, `Conectado`, receptor activo,
+  `Simulado=false` y mensajes entrantes reales. Había rechazos de vinculación con sus
+  respuestas pendientes, mientras que las solicitudes con teclado de contacto sí salían.
+- Se omite `reply_markup` cuando es nulo al preparar la petición HTTP, también para
+  mensajes antiguos de la cola, sin borrar ni modificar su payload persistido.
+- Si hay respuestas listas, el receptor consulta getUpdates con timeout 0 en lugar de
+  añadir 20 segundos entre envíos. Sigue existiendo un único receptor y un envío por segundo.
+- Los rechazos nuevos distinguen contacto ajeno, celular/formato no coincidente,
+  invitación no vigente, cuenta inactiva y vínculo existente. El nombre no interviene.
+  La auditoría guarda el código del rechazo, no el teléfono compartido ni el token.
+- Compilación sin errores/advertencias y **342 comprobaciones simuladas** aprobadas en
+  PostgreSQL aislado. El transporte HTTP se comprobó con handler simulado, sin sockets.
+- Con autorización expresa se reinició **solo la API local**, sin semillas ni migraciones.
+  Telegram real aceptó al menos tres respuestas antes pendientes con teclado nulo.
+  Se observó una vinculación activa y un rechazo nuevo `PhoneMismatch` entre los
+  participantes. No se asume que correspondan al mismo chat ni se confirma recepción
+  humana. El siguiente paso de cada participante es comprobar la respuesta en su bot.
+- No se modificaron celulares ni se forzó la activación. No se descartaron mensajes,
+  no se cambió ningún webhook, no se desplegó ni se hizo push.

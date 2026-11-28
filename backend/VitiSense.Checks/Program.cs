@@ -360,8 +360,10 @@ try
 
     await Telegram(TelegramMessage(telegramUserId, "/start " + tokenInvitacion));
     await Telegram(TelegramContact(telegramUserId, "+59176345678", contactUserId: telegramUserId + 1));
+    Assert(await db.CampoAuditoria.AnyAsync(a => a.Accion == "VinculacionRechazada" && a.Detalle == "ForeignContact"), "Diagnostico distingue contacto ajeno sin registrar el numero");
     Assert((await db.TelegramVinculos.CountAsync(v => v.OperarioId == workerId && v.Activo)) == 0, "Un contacto ajeno no modifica identidad ni vincula");
     await Telegram(TelegramContact(telegramUserId, "+59179999999"));
+    Assert(await db.CampoAuditoria.AnyAsync(a => a.Accion == "VinculacionRechazada" && a.Detalle == "PhoneMismatch"), "Diagnostico distingue celular no coincidente, sin exigir coincidencia de nombre");
     Assert((await db.TelegramVinculos.CountAsync(v => v.OperarioId == workerId && v.Activo)) == 0, "Un telefono distinto al registrado no vincula");
     Assert((await db.TelegramInvitaciones.AsNoTracking().FirstAsync(i => i.Id == invitacionDb.Id)).UsadaUtc == null,
         "Los intentos fallidos no consumen la invitacion");
@@ -649,6 +651,7 @@ try
         catch { if (!browser.HasExited) browser.Kill(true); throw; }
         Assert(browser.ExitCode == 0, "Flujos de navegador en el esquema aislado");
     }
+    checks += await TelegramResponseChecks.Run();
     checks += await TelegramFaultChecks.Run(sandbox);
     checks += await TelegramRuntimeChecks.Run(sandbox);
     Console.WriteLine($"\n{checks} comprobaciones correctas. Esquema aislado: {schema}.");

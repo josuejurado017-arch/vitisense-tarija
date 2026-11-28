@@ -12,14 +12,28 @@ public class TelegramDeliveryException(int retrySeconds = 30, string codigo = "E
 { public int RetrySeconds { get; } = retrySeconds; public string Codigo { get; } = codigo; }
 
 // Cliente propio sin logging de HttpClient: el token forma parte de la URL de Telegram y nunca debe aparecer en logs.
-public sealed class TelegramService(IOptions<TelegramOptions> options) : ITelegramTransport, IDisposable
+public sealed class TelegramService : ITelegramTransport, IDisposable
 {
-    private readonly HttpClient http = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5), AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly IOptions<TelegramOptions> options;
+    private readonly HttpClient http;
+    public TelegramService(IOptions<TelegramOptions> options)
+        : this(options, new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5), AllowAutoRedirect = false }) { }
+    // Permite comprobar el JSON HTTP sin contactar Telegram ni enviar mensajes reales.
+    public TelegramService(IOptions<TelegramOptions> options, HttpMessageHandler handler)
+    {
+        this.options = options;
+        http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+    }
     public async Task<JsonNode> Call(string method, JsonNode payload, CancellationToken ct = default)
     {
         try
         {
-            using var response = await http.PostAsJsonAsync($"https://api.telegram.org/bot{options.Value.Token}/{method}", payload, ct);
+            // Telegram espera un objeto de teclado o que se omita reply_markup, no null.
+            // Normalizar tambien las respuestas ya persistidas, sin borrar ni reescribir la cola.
+            var request = payload.DeepClone();
+            if (request is JsonObject obj && obj.TryGetPropertyValue("reply_markup", out var markup) && markup == null)
+                obj.Remove("reply_markup");
+            using var response = await http.PostAsJsonAsync($"https://api.telegram.org/bot{options.Value.Token}/{method}", request, ct);
             var body = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
             if (!response.IsSuccessStatusCode || body?["ok"]?.GetValue<bool>() != true) {
                 var code = body?["error_code"]?.GetValue<int>() ?? (int)response.StatusCode;

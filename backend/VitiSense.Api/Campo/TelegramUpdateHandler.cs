@@ -89,12 +89,20 @@ public class TelegramUpdateHandler(VitiSenseDbContext db, CampoAccess access, Li
             }
             else if (session.Estado == "Contacto" && message["contact"] is JsonNode contact)
             {
-                if (message["forward_origin"] == null && await links.Activate(session, userId, Num(contact["user_id"]), Str(contact["phone_number"])))
+                var result = message["forward_origin"] != null ? TelegramActivationResult.ForeignContact
+                    : await links.Activate(session, userId, Num(contact["user_id"]), Str(contact["phone_number"]));
+                if (result == TelegramActivationResult.Activated)
                 {
                     binding = db.TelegramVinculos.Local.First(v => v.TelegramUserId == userId && v.Activo);
                     Send(chatId, "✅ Ya puedes trabajar. Elige un boton.", Menu, binding); draft = new();
                 }
-                else Send(chatId, "No pude comprobar tu contacto. No cambie ningun dato. Habla con el encargado.");
+                else Send(chatId, result switch {
+                    TelegramActivationResult.ForeignContact => "No pude comprobar que el contacto sea tuyo. Pulsa el boton 📱 Compartir mi contacto; no reenvies ni adjuntes otro contacto.",
+                    TelegramActivationResult.PhoneMismatch => "El celular recibido no coincide con el registrado para esta invitacion o su formato no es valido. El nombre no se utiliza. Pide al encargado revisar el celular del operario de este enlace.",
+                    TelegramActivationResult.AccountInactive => "El registro o la cuenta del operario no esta activo. Pide al encargado revisar su acceso.",
+                    TelegramActivationResult.AlreadyLinked => "La cuenta de Telegram o el operario ya tiene una vinculacion activa. Pide al encargado revisarla; no se reemplazo ningun vinculo.",
+                    _ => "La invitacion ya no esta disponible. Pide un enlace nuevo al encargado."
+                });
             }
             else if (binding == null)
             {

@@ -85,7 +85,10 @@ public class TelegramWorker(IServiceScopeFactory scopes, IOptions<TelegramOption
                         if (!string.IsNullOrEmpty(currentWebhook["url"]?.GetValue<string>())) {
                             runtime.Set("ConflictoWebhook","Se detecto un webhook externo. Polling detenido sin eliminar configuracion ni pendientes.",true,simulated:config.Simulado); break;
                         }
-                        var updates = await telegram.Call("getUpdates", new JsonObject { ["offset"] = cursor.Offset, ["timeout"] = 20, ["allowed_updates"] = new JsonArray("message", "callback_query") }, stoppingToken);
+                        // No bloquear otros 20 s entre respuestas pendientes de la conversacion.
+                        // Se mantiene un unico receptor y el limite de un envio por segundo.
+                        var hasReplies = await context.TelegramSalidas.AnyAsync(n => n.Estado == "Pendiente" && n.ProximoUtc <= DateTime.UtcNow, stoppingToken);
+                        var updates = await telegram.Call("getUpdates", new JsonObject { ["offset"] = cursor.Offset, ["timeout"] = hasReplies ? 0 : 20, ["allowed_updates"] = new JsonArray("message", "callback_query") }, stoppingToken);
                         foreach (var update in updates.AsArray())
                         {
                             using var updateScope = scopes.CreateScope();

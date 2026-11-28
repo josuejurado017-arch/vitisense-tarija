@@ -5,6 +5,8 @@ using VitiSense.Api.Data;
 
 namespace VitiSense.Api.Campo;
 
+public enum TelegramActivationResult { Activated, InvitationMissing, ForeignContact, AccountInactive, InvitationInvalid, PhoneMismatch, AlreadyLinked }
+
 public class LinkService(VitiSenseDbContext db, CampoAccess access, IOptions<TelegramOptions> options)
 {
     public async Task Revoke(int operarioId)
@@ -54,28 +56,35 @@ public class LinkService(VitiSenseDbContext db, CampoAccess access, IOptions<Tel
         // El token se devuelve una sola vez al panel autorizado; en BD solo existe su hash.
         return new { enlace = $"https://t.me/{options.Value.BotUsername}?start={raw}", venceUtc = invite.VenceUtc };
     }
-    public async Task<bool> Activate(TelegramConversacion session, long fromId, long contactUserId, string phone)
+    public async Task<TelegramActivationResult> Activate(TelegramConversacion session, long fromId, long contactUserId, string phone)
     {
         var invite = session.InvitacionId.HasValue ? await db.TelegramInvitaciones.FindAsync(session.InvitacionId.Value) : null;
-        if (invite == null) return false;
+        if (invite == null) return TelegramActivationResult.InvitationMissing;
         await access.LockOperario(invite.OperarioId);
         var op = await db.Operarios.IgnoreQueryFilters().Include(o => o.Usuario).FirstAsync(o => o.Id == invite.OperarioId);
         string? normalized = null;
         try { normalized = CampoValidation.NormalizePhone(phone.StartsWith('+') ? phone : "+" + phone); } catch (CampoException) { }
-        if (fromId != contactUserId || session.ChatId != fromId || !op.Activo || op.UsuarioId == null || op.Usuario?.Activo != true
-            || invite.Revocada || invite.UsadaUtc != null || invite.VenceUtc <= DateTime.UtcNow || normalized != op.Telefono || invite.TelefonoHash != CampoValidation.Hash(op.Telefono ?? ""))
+        var failure = fromId != contactUserId || session.ChatId != fromId ? TelegramActivationResult.ForeignContact
+            : !op.Activo || op.UsuarioId == null || op.Usuario?.Activo != true ? TelegramActivationResult.AccountInactive
+            : invite.Revocada || invite.UsadaUtc != null || invite.VenceUtc <= DateTime.UtcNow ? TelegramActivationResult.InvitationInvalid
+            : normalized == null || normalized != op.Telefono || invite.TelefonoHash != CampoValidation.Hash(op.Telefono ?? "") ? TelegramActivationResult.PhoneMismatch
+            : TelegramActivationResult.Activated;
+        if (failure != TelegramActivationResult.Activated || op.UsuarioId == null)
         {
-            access.Audit(null, "VinculacionRechazada", "Contacto ajeno, invitacion invalida o telefono no coincidente; sin cambios de identidad.", op.Id, fromId);
-            return false;
+            access.Audit(null, "VinculacionRechazada", failure.ToString(), op.Id, fromId);
+            return failure;
         }
-        if (await db.TelegramVinculos.AnyAsync(v => v.Activo && (v.TelegramUserId == fromId || v.OperarioId == op.Id))) return false;
+        if (await db.TelegramVinculos.AnyAsync(v => v.Activo && (v.TelegramUserId == fromId || v.OperarioId == op.Id))) {
+            access.Audit(null, "VinculacionRechazada", nameof(TelegramActivationResult.AlreadyLinked), op.Id, fromId);
+            return TelegramActivationResult.AlreadyLinked;
+        }
         // Esta operacion se ejecuta dentro de la transaccion/cerrojo del handler, junto con la respuesta.
         var consumed = await db.TelegramInvitaciones.Where(i => i.Id == invite.Id && !i.Revocada && i.UsadaUtc == null && i.VenceUtc > DateTime.UtcNow)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.UsadaUtc, DateTime.UtcNow));
-        if (consumed != 1) return false;
+        if (consumed != 1) return TelegramActivationResult.InvitationInvalid;
         db.TelegramVinculos.Add(new TelegramVinculo { OperarioId = op.Id, UsuarioId = op.UsuarioId.Value, TelegramUserId = fromId, TelegramChatId = session.ChatId });
         session.InvitacionId = null; session.Estado = "Menu"; session.Datos = "{}";
         access.Audit(new(op.UsuarioId.Value, op.Id, false, []), "TelegramVinculado", "Contacto propio validado", op.Id, fromId);
-        return true;
+        return TelegramActivationResult.Activated;
     }
 }
