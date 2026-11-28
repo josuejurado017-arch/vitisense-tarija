@@ -63,6 +63,8 @@
 
 .topbar-row-nav {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -273,7 +275,8 @@
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .tactical-nav::-webkit-scrollbar { display: none; }
 
@@ -1117,6 +1120,19 @@
   pointer-events: auto;
 }
 .dash-root.dash-oculto { display: none; }
+.layer-filter { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.layer-filter-lbl { font-family: 'JetBrains Mono', monospace; font-size: .62rem; color: #7C8B99; letter-spacing: .05em; }
+.layer-filter-select { background: #161D24; color: #10B981; border: 1px solid rgba(16,185,129,.5); border-radius: 6px; padding: 6px 8px; font-size: .72rem; font-weight: 700; }
+.twin-live-panel { position: absolute; left: 16px; top: var(--hud-panel-top, 180px); z-index: 20; width: 230px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.twin-live-head { display: flex; align-items: center; }
+.twin-live-capa { font-weight: 700; font-size: .9rem; }
+.twin-live-node { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; background: #161D24; border: 1px solid #26303A; border-radius: 6px; padding: 8px 10px; color: #E8EDF2; cursor: pointer; text-align: left; }
+.twin-live-node:hover { border-color: #10B981; }
+.twin-live-code { font-weight: 700; }
+.twin-live-val { font-weight: 800; font-size: .95rem; }
+.twin-live-val.ok { color: #10B981; } .twin-live-val.warn { color: #D97706; } .twin-live-val.alto { color: #DC2626; }
+.twin-live-age { font-size: .66rem; color: #10B981; } .twin-live-age.stale { color: #D97706; }
+@media (max-width: 768px) { .twin-live-panel { top: auto; bottom: 90px; width: 200px; } }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #10B981; margin-right: 6px; display: inline-block; }
 .vivo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .vivo-card { background: #161D24; border: 1px solid #26303A; border-radius: 8px; padding: 14px; }

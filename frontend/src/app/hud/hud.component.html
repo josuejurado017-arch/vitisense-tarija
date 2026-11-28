@@ -144,19 +144,32 @@
     </nav>
 
     <!-- Selector de Capas Termicas IDW (solo Gemelo 3D) -->
-    <div class="layer-selector" *ngIf="vistaActual() === '3d'">
-      <button class="btn-layer" [class.active]="store.capa() === 'humedad'" (click)="cambiarCapa('humedad')">
-        {{ i18n.t('layer.humedad') }}
-      </button>
-      <button class="btn-layer" [class.active]="store.capa() === 'temperatura'" (click)="cambiarCapa('temperatura')">
-        {{ i18n.t('layer.temperatura') }}
-      </button>
-      <button class="btn-layer" [class.active]="store.capa() === 'riesgo'" (click)="cambiarCapa('riesgo')">
-        {{ i18n.t('layer.riesgo') }}
-      </button>
-    </div>
+    <label class="layer-filter" *ngIf="vistaActual() === '3d'">
+      <span class="layer-filter-lbl">{{ i18n.t('layer.filtro') }}</span>
+      <select class="layer-filter-select font-mono" [value]="store.capa()" (change)="onCambiarCapa($event)" [attr.aria-label]="i18n.t('layer.filtro')">
+        <option *ngFor="let c of capasCalor" [value]="c" [selected]="store.capa() === c">{{ i18n.t('layer.' + c) }}</option>
+      </select>
+    </label>
   </div>
 </header>
+
+<!-- PANEL EN VIVO DEL GEMELO 3D: valor real de cada nodo para la capa filtrada -->
+<aside class="twin-live-panel glass-panel" *ngIf="vistaActual() === '3d' && store.nodoSeleccionado() === null && store.parcelaSeleccionada() === null">
+  <div class="twin-live-head">
+    <span class="live-dot"></span>
+    <span class="lbl">{{ i18n.t('vivo.panel3d') }}</span>
+  </div>
+  <div class="twin-live-capa">{{ i18n.t('layer.' + store.capa()) }}</div>
+  <p class="subtext" *ngIf="nodosVivo().length === 0">{{ i18n.t('vivo.sinNodos') }}</p>
+  <button type="button" class="twin-live-node" *ngFor="let n of nodosVivo()" (click)="store.seleccionarNodo(n.id)">
+    <span class="font-mono twin-live-code">{{ n.codigoNodo }}</span>
+    <span class="font-mono twin-live-val" [ngClass]="nivelCapa(n, store.capa())">{{ valorCapa(n, store.capa()) }}</span>
+    <span class="twin-live-age font-mono"
+          [class.stale]="(segundosDesde(n.ultimaLectura?.fechaHoraUtc) ?? 999) > 30">
+      {{ n.ultimaLectura?.humedadSueloCrudaPct != null ? (segundosDesde(n.ultimaLectura?.fechaHoraUtc) + ' s') : i18n.t('vivo.demo') }}
+    </span>
+  </button>
+</aside>
 
 <!-- SIMULACION MQ-2 DINAMICA DE LA FINCA ACTIVA (solo Gemelo 3D, solo Soporte) -->
 <aside class="twin-sim-panel glass-panel" *ngIf="vistaActual() === '3d' && auth.canSimulate() && store.nodoSeleccionado() === null && store.parcelaSeleccionada() === null">

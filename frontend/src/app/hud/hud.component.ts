@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { I18nService } from '../core/i18n.service';
-import { LEYENDAS } from '../core/layout';
+import { LEYENDAS, riesgoMildiuPct } from '../core/layout';
 import {
   CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo, Insumo,
   LaborCreate, Lote, Nodo, NodoUpsert, Operario, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista, nodoOperativo
@@ -49,6 +49,43 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   readonly lecturasVivo = computed(() =>
     this.store.logPaquetes().filter(l => l.humedadSueloCrudaPct != null).slice(0, 20)
   );
+
+  /** Capas del mapa de calor disponibles en el filtro del Gemelo 3D. */
+  readonly capasCalor: CapaCalor[] = ['humedad', 'drenaje', 'humAire', 'tempAire', 'mildiu', 'temperatura', 'riesgo'];
+
+  /** Valor real del nodo para la capa activa, con su unidad (panel en vivo del 3D). */
+  valorCapa(n: Nodo, capa: CapaCalor): string {
+    const l = n.ultimaLectura;
+    if (!l) return '--';
+    switch (capa) {
+      case 'humedad':
+      case 'drenaje': return `${l.humedadSueloPct.toFixed(1)} %`;
+      case 'humAire': return `${l.humedadAmbientePct.toFixed(0)} %`;
+      case 'tempAire': return `${l.temperaturaAmbienteC.toFixed(1)} °C`;
+      case 'temperatura': return `${l.temperaturaSueloC.toFixed(1)} °C`;
+      case 'mildiu': return `${riesgoMildiuPct(l).toFixed(0)} %`;
+      case 'riesgo': return `${l.gasHumoPpm.toFixed(0)} ppm`;
+    }
+  }
+
+  /** Nivel de alerta del valor para colorear el panel: 'ok' | 'warn' | 'alto'. */
+  nivelCapa(n: Nodo, capa: CapaCalor): 'ok' | 'warn' | 'alto' {
+    const l = n.ultimaLectura;
+    if (!l) return 'ok';
+    switch (capa) {
+      case 'humedad': return l.humedadSueloPct < 30 ? 'alto' : l.humedadSueloPct < 36 ? 'warn' : 'ok';
+      case 'drenaje': return l.humedadSueloPct >= 85 ? 'alto' : l.humedadSueloPct >= 75 ? 'warn' : 'ok';
+      case 'mildiu': { const r = riesgoMildiuPct(l); return r >= 75 ? 'alto' : r >= 55 ? 'warn' : 'ok'; }
+      case 'tempAire': return l.temperaturaAmbienteC >= 32 ? 'alto' : l.temperaturaAmbienteC >= 28 ? 'warn' : 'ok';
+      case 'humAire': return l.humedadAmbientePct >= 85 ? 'alto' : l.humedadAmbientePct >= 70 ? 'warn' : 'ok';
+      case 'riesgo': return l.gasHumoPpm >= 120 ? 'alto' : l.gasHumoPpm >= 60 ? 'warn' : 'ok';
+      default: return 'ok';
+    }
+  }
+
+  onCambiarCapa(event: Event): void {
+    this.cambiarCapa((event.target as HTMLSelectElement).value as CapaCalor);
+  }
 
   segundosDesde(utc?: string): number | null {
     if (!utc) return null;
@@ -141,9 +178,9 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   fincaPerfil: PerfilTopografico = 'ValleEnL';
 
   constructor() {
-    // Mientras el Monitor en vivo esta abierto se refresca cada 2 s (ademas del polling general)
+    // Monitor en vivo o Gemelo 3D abiertos: nodos y lecturas cada 2 s (ademas del polling general)
     effect(() => {
-      const abierto = this.store.vista() === 'vivo' && this.vistaActual() === 'dashboard';
+      const abierto = (this.store.vista() === 'vivo' && this.vistaActual() === 'dashboard') || this.vistaActual() === '3d';
       if (abierto && !this.vivoHandle) {
         void this.store.refrescarVivo();
         this.vivoHandle = setInterval(() => void this.store.refrescarVivo(), 2000);

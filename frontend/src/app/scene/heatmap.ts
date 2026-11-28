@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { CapaCalor, Nodo, PerfilTopografico, nodoOperativo } from '../core/models';
 import { alturaTerreno } from './terrain';
-import { PERFIL_POLIGONO_DEFAULT, Point2D, normHumedad, normRiesgo, normTemperatura } from '../core/layout';
+import {
+  PERFIL_POLIGONO_DEFAULT, Point2D, normDrenaje, normHumAire, normHumedad, normMildiu, normRiesgo, normTempAire, normTemperatura
+} from '../core/layout';
 
 const MAX_NODOS = 16;
 const MAX_POLY = 12;
@@ -17,6 +19,9 @@ export class HeatmapOverlay {
   private readonly nodePositions: THREE.Vector2[] = [];
   private readonly nodeValues = new Float32Array(MAX_NODOS);
   private readonly polyVerts: THREE.Vector2[] = [];
+  /** Valor mostrado por nodo: se acerca al valor real de forma gradual para animar el cambio de color. */
+  private readonly valoresMostrados = new Map<number, number>();
+  private ultimoTiempo = 0;
 
   constructor() {
     const size = 280;
@@ -178,21 +183,36 @@ export class HeatmapOverlay {
     const nodosConLectura = nodos.filter(n => n.nivelCascada > 0 && n.ultimaLectura && nodoOperativo(n));
     const count = Math.min(nodosConLectura.length, MAX_NODOS);
 
+    // Interpolacion exponencial (~2 s) hacia el valor real: el color sube o baja de forma visible
+    const dt = Math.min(0.25, Math.max(0, tiempoSegundos - this.ultimoTiempo));
+    this.ultimoTiempo = tiempoSegundos;
+    const factor = 1 - Math.exp(-dt * 2.2);
+
     for (let i = 0; i < count; i++) {
       const n = nodosConLectura[i];
       const l = n.ultimaLectura!;
       this.nodePositions[i].set(n.posicionX3D, n.posicionZ3D);
 
-      let val = 0.5;
-      if (capa === 'humedad') val = normHumedad(l);
-      else if (capa === 'temperatura') val = normTemperatura(l);
-      else if (capa === 'riesgo') val = normRiesgo(l);
-      this.nodeValues[i] = val;
+      let objetivo = 0.5;
+      switch (capa) {
+        case 'humedad': objetivo = normHumedad(l); break;
+        case 'temperatura': objetivo = normTemperatura(l); break;
+        case 'riesgo': objetivo = normRiesgo(l); break;
+        case 'tempAire': objetivo = normTempAire(l); break;
+        case 'humAire': objetivo = normHumAire(l); break;
+        case 'mildiu': objetivo = normMildiu(l); break;
+        case 'drenaje': objetivo = normDrenaje(l); break;
+      }
+      const previo = this.valoresMostrados.get(n.id) ?? objetivo;
+      const mostrado = previo + (objetivo - previo) * factor;
+      this.valoresMostrados.set(n.id, mostrado);
+      this.nodeValues[i] = mostrado;
     }
 
-    let layerTypeInt = 0;
-    if (capa === 'temperatura') layerTypeInt = 1;
-    else if (capa === 'riesgo') layerTypeInt = 2;
+    // 0: escala hidrica, 1: escala termica, 2: escala de riesgo (verde -> ambar -> rojo pulsante)
+    const layerTypeInt = capa === 'temperatura' || capa === 'tempAire' ? 1
+      : capa === 'riesgo' || capa === 'mildiu' || capa === 'drenaje' ? 2
+      : 0;
 
     this.material.uniforms['u_nodeCount'].value = count;
     this.material.uniforms['u_layerType'].value = layerTypeInt;

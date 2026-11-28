@@ -151,8 +151,30 @@ export const normTemperatura = (l: Lectura) => clamp01((l.temperaturaSueloC - 12
 export const normRiesgo = (l: Lectura) =>
   Math.max(clamp01(l.gasHumoPpm / 350), clamp01((l.temperaturaAmbienteC - 28) / 20));
 
+/** Misma formula del Copiloto local (IaAgronomicaService.ScoreMildiu), acotada a 0..95 %. */
+export const riesgoMildiuPct = (l: Lectura) => {
+  const t = l.temperaturaAmbienteC;
+  const score = (t >= 17 && t <= 27 ? 32 : 12)
+    + Math.max(0, (l.humedadAmbientePct - 36) * 1.4)
+    + (l.humedadSueloPct > 44 ? 18 : 6)
+    + ((l.lluviaMm ?? 0) > 2 ? 14 : 0);
+  return Math.min(95, Math.max(0, score));
+};
+/** 0 = 5 °C, 1 = 35 °C (temperatura del aire, sensor del nodo). */
+export const normTempAire = (l: Lectura) => clamp01((l.temperaturaAmbienteC - 5) / 30);
+/** 0 = aire seco (20 %), 1 = aire saturado (100 %). */
+export const normHumAire = (l: Lectura) => clamp01((l.humedadAmbientePct - 20) / 80);
+/** 0 = riesgo bajo (<= 30 %), umbral de alerta ~55 %, 1 = riesgo maximo (95 %). */
+export const normMildiu = (l: Lectura) => clamp01((riesgoMildiuPct(l) - 30) / 65);
+/** Exceso hidrico / drenaje deficiente: 0 = suelo drenado (<= 60 %), 1 = saturado (95 %). */
+export const normDrenaje = (l: Lectura) => clamp01((l.humedadSueloPct - 60) / 35);
+
 export const LEYENDAS = {
   humedad: { titulo: 'Humedad capacitiva suelo', min: '20% déficit', max: '55% óptimo', gradiente: 'linear-gradient(90deg,#ff4757,#ffb84d 40%,#00e08a 70%,#00f0d0)' },
   temperatura: { titulo: 'Temperatura radicular DS18B20', min: '12 °C', max: '32 °C', gradiente: 'linear-gradient(90deg,#3aa0ff,#00e0a0 35%,#ffb84d 70%,#ff4757)' },
   riesgo: { titulo: 'Riesgo térmico / humo MQ-2', min: 'Seguro', max: 'Incendio', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
+  tempAire: { titulo: 'Temperatura del aire', min: '5 °C', max: '35 °C', gradiente: 'linear-gradient(90deg,#3aa0ff,#00e0a0 35%,#ffb84d 70%,#ff4757)' },
+  humAire: { titulo: 'Humedad del aire', min: '20 %', max: '100 %', gradiente: 'linear-gradient(90deg,#ff4757,#ffb84d 40%,#00e08a 70%,#00f0d0)' },
+  mildiu: { titulo: 'Riesgo de Mildiu', min: 'Bajo', max: 'Alto', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
+  drenaje: { titulo: 'Exceso hidrico / drenaje', min: '60 % drenado', max: '95 % saturado', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
 } as const;

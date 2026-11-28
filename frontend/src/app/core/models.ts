@@ -9,7 +9,7 @@ export type EstadoNodo =
   | 'EnMantenimiento'
   | 'Reemplazado';
 
-export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo';
+export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo' | 'tempAire' | 'humAire' | 'mildiu' | 'drenaje';
 
 /** Nodos fuera de servicio: se dibujan en 3D pero no aportan telemetria a mapas, promedios ni IA. */
 export const ESTADOS_NODO_FUERA_SERVICIO: readonly string[] = ['EnMantenimiento', 'Reemplazado'];
