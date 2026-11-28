@@ -174,6 +174,12 @@ public class NodosController : ControllerBase
         nodo.NodoPadreId = dto.NodoPadreId == id ? null : dto.NodoPadreId;
         nodo.NodoPadreRespaldoId = dto.NodoPadreRespaldoId == id ? null : dto.NodoPadreRespaldoId;
         nodo.TieneSensorHumoMq2 = dto.TieneSensorHumoMq2;
+        // Reasignar cuartel solo si se envia y pertenece a la misma finca del nodo
+        if (dto.ParcelaId.HasValue && dto.ParcelaId != nodo.ParcelaId &&
+            await _context.Parcelas.AnyAsync(p => p.Id == dto.ParcelaId.Value && p.FincaId == nodo.FincaId))
+        {
+            nodo.ParcelaId = dto.ParcelaId.Value;
+        }
         nodo.CicloDeepSleepMin = dto.CicloDeepSleepMin > 0 ? Math.Clamp(dto.CicloDeepSleepMin, 1, 120) : nodo.CicloDeepSleepMin;
         if (!string.IsNullOrWhiteSpace(dto.Estado))
         {
