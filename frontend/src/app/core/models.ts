@@ -271,6 +271,11 @@ export interface Labor {
   notas?: string;
   usuarioRegistro?: string;
   usuarioRol?: string;
+  /** Control interno con sensor real: Pendiente | Verificado | NoVerificado (null si no aplica). */
+  verificacionSensor?: 'Pendiente' | 'Verificado' | 'NoVerificado' | null;
+  humedadAntesPct?: number | null;
+  humedadDespuesPct?: number | null;
+  fechaVerificacionUtc?: string | null;
 }
 
 export interface LaborCreate {

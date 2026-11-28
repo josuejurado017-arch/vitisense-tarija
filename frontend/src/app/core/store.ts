@@ -219,14 +219,17 @@ export class VitiStore {
   async refrescarTelemetria(): Promise<void> {
     try {
       const fId = this.fincaActivaId();
-      const [nodos, gateways, kpis, log, alertas, ordenes, tickets] = await Promise.all([
+      const [nodos, gateways, kpis, log, alertas, ordenes, tickets, labores] = await Promise.all([
         this.api.nodos(fId), this.api.gateways(), this.api.kpis(fId),
         this.api.logPaquetes(40, fId), this.api.alertas(fId), this.api.ordenes(fId),
-        this.auth.canReportSupport() ? this.api.ticketsSoporte() : Promise.resolve([])
+        this.auth.canReportSupport() ? this.api.ticketsSoporte() : Promise.resolve([]),
+        this.api.labores(fId)
       ]);
       this.nodos.set(nodos); this.gateways.set(gateways); this.kpis.set(kpis);
       this.logPaquetes.set(log); this.alertas.set(alertas); this.ordenes.set(ordenes);
       this.ticketsSoporte.set(tickets);
+      // Incluye el estado de verificacion de riegos con sensor real (control interno en vivo)
+      this.labores.set(labores);
       this.errorConexion.set(null);
     } catch (e) {
       this.errorConexion.set(this.mensajeError(e));

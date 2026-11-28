@@ -1709,6 +1709,7 @@
           <th>{{ i18n.t('common.parcel') }}</th>
           <th>{{ i18n.t('common.worker') }}</th>
           <th>{{ i18n.t('common.taskType') }}</th>
+          <th>{{ i18n.t('verif.col') }}</th>
           <th>{{ i18n.t('common.input') }}</th>
           <th *ngIf="auth.canViewCosts()">{{ i18n.t('common.cost') }}</th>
           <th>{{ i18n.t('common.audit') }}</th>
@@ -1720,6 +1721,15 @@
           <td>{{ l.parcelaNombre }}</td>
           <td>{{ l.operarioNombre }}</td>
           <td class="emerald">{{ i18n.tv(l.tipoLabor) }}</td>
+          <td>
+            <span *ngIf="l.verificacionSensor; else sinVerif" class="pill verif-pill" [ngClass]="'verif-' + l.verificacionSensor">
+              {{ i18n.t('verif.' + l.verificacionSensor) }}
+            </span>
+            <span class="subtext font-mono" *ngIf="l.humedadAntesPct != null">
+              <br>{{ l.humedadAntesPct.toFixed(1) }}% → {{ l.humedadDespuesPct != null ? l.humedadDespuesPct.toFixed(1) + '%' : '...' }}
+            </span>
+            <ng-template #sinVerif><span class="subtext">--</span></ng-template>
+          </td>
           <td>{{ l.insumoNombre ? l.cantidadUsada + ' ' + l.insumoUnidad + ' · ' + l.insumoNombre : i18n.t('common.laborOnly') }}</td>
           <td class="font-mono" *ngIf="auth.canViewCosts()">Bs. {{ l.costoTotalBob.toFixed(2) }}</td>
           <td class="subtext">{{ l.usuarioRegistro || '--' }} <span *ngIf="l.usuarioRol">({{ i18n.tv(l.usuarioRol) }})</span></td>
