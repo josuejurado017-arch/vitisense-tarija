@@ -9,7 +9,20 @@ export type EstadoNodo =
   | 'EnMantenimiento'
   | 'Reemplazado';
 
-export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo' | 'tempAire' | 'humAire' | 'mildiu' | 'drenaje';
+export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo' | 'tempAire' | 'humAire' | 'mildiu' | 'drenaje' | 'oidio' | 'botrytis' | 'helada';
+
+/** Historial productivo de un cuartel (P2) calculado con lecturas medidas. Sin costos. */
+export interface HistorialCuartel {
+  parcelaId: number; parcela: string; variedad: string;
+  lote?: string | null; gradosBrix?: number | null; fenologia?: string | null;
+  nodosReales: number; horasDatos: number;
+  humedadSueloPromPct?: number | null; humedadSueloMinPct?: number | null; humedadSueloMaxPct?: number | null;
+  gradosDia: number; horasRiesgoMildiu: number; horasRiesgoOidio: number; horasRiesgoBotrytis: number;
+  horasHelada: number; horasCalor: number;
+  riegos: number; riegosVerificados: number; riegosNoVerificados: number; riegosPendientes: number;
+  aplicacionesFitosanitarias: number;
+  insumos: { nombre: string; unidad: string; cantidad: number }[];
+}
 
 /** Nodos fuera de servicio: se dibujan en 3D pero no aportan telemetria a mapas, promedios ni IA. */
 export const ESTADOS_NODO_FUERA_SERVICIO: readonly string[] = ['EnMantenimiento', 'Reemplazado'];

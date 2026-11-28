@@ -542,6 +542,62 @@
     </div>
   </ng-container>
 
+  <!-- Historial productivo por cuartel con datos medidos (P2) -->
+  <div class="sub-header" style="margin-top: 18px">
+    <span>{{ i18n.t('hist.title') }}</span>
+  </div>
+  <p class="subtext" style="margin: -4px 0 8px">{{ i18n.t('hist.subtitle') }}</p>
+  <div class="empty-state" *ngIf="store.historialCuarteles().length === 0">
+    <p class="subtext">{{ i18n.t('hist.vacio') }}</p>
+  </div>
+  <div class="table-scroll" *ngIf="store.historialCuarteles().length > 0">
+    <table class="tactical-table">
+      <thead>
+        <tr>
+          <th>{{ i18n.t('resumen.colCuartel') }}</th>
+          <th>{{ i18n.t('resumen.colLote') }}</th>
+          <th>{{ i18n.t('hist.colDatos') }}</th>
+          <th>{{ i18n.t('hist.colSuelo') }}</th>
+          <th>{{ i18n.t('hist.colGd') }}</th>
+          <th>{{ i18n.t('hist.colRiesgos') }}</th>
+          <th>{{ i18n.t('hist.colClima') }}</th>
+          <th>{{ i18n.t('hist.colRiegos') }}</th>
+          <th>{{ i18n.t('hist.colFito') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let h of store.historialCuarteles()">
+          <td>{{ h.parcela }}<br><span class="subtext">{{ h.variedad }}<ng-container *ngIf="h.nodosReales > 0"> · {{ h.nodosReales }} {{ i18n.t('hist.nodosReales') }}</ng-container></span></td>
+          <td class="font-mono">{{ h.lote || '--' }}<br><span class="subtext">{{ h.gradosBrix != null ? h.gradosBrix.toFixed(1) + ' Brix' : '' }}</span></td>
+          <td class="font-mono">{{ h.horasDatos.toFixed(1) }} h</td>
+          <td class="font-mono">{{ h.humedadSueloPromPct != null ? h.humedadSueloPromPct.toFixed(1) + '%' : '--' }}<br>
+            <span class="subtext" *ngIf="h.humedadSueloMinPct != null">{{ h.humedadSueloMinPct?.toFixed(0) }}-{{ h.humedadSueloMaxPct?.toFixed(0) }}%</span></td>
+          <td class="font-mono">{{ h.gradosDia.toFixed(1) }}</td>
+          <td class="font-mono">
+            <span [class.warn]="h.horasRiesgoMildiu > 0">M {{ h.horasRiesgoMildiu }}h</span> ·
+            <span [class.warn]="h.horasRiesgoOidio > 0">O {{ h.horasRiesgoOidio }}h</span> ·
+            <span [class.warn]="h.horasRiesgoBotrytis > 0">B {{ h.horasRiesgoBotrytis }}h</span>
+          </td>
+          <td class="font-mono">
+            <span [class.red]="h.horasHelada > 0">{{ i18n.t('hist.helada') }} {{ h.horasHelada }}h</span><br>
+            <span [class.red]="h.horasCalor > 0">{{ i18n.t('hist.calor') }} {{ h.horasCalor }}h</span>
+          </td>
+          <td class="font-mono">
+            {{ h.riegos }}
+            <span class="subtext" *ngIf="h.riegos > 0"><br>
+              <span class="emerald">{{ h.riegosVerificados }} {{ i18n.t('hist.ok') }}</span> ·
+              <span class="red">{{ h.riegosNoVerificados }} {{ i18n.t('hist.no') }}</span>
+              <ng-container *ngIf="h.riegosPendientes > 0"> · <span class="warn">{{ h.riegosPendientes }} {{ i18n.t('hist.pend') }}</span></ng-container>
+            </span>
+          </td>
+          <td class="font-mono">{{ h.aplicacionesFitosanitarias }}
+            <span class="subtext" *ngFor="let i of h.insumos"><br>{{ i.cantidad }} {{ i.unidad }} {{ i.nombre }}</span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
   <!-- Bitacora reciente de labores (el resumen nunca muestra costos en Bs.) -->
   <div class="sub-header" style="margin-top: 18px">
     <span>{{ i18n.t('resumen.laboresRecientes') }}</span>

@@ -8,6 +8,7 @@ import {
   Alerta, AnalisisIaResponse, BenchmarkIaResponse, CapaCalor, CrearFincaDto, FincaVinedo, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreate, Lote, LoteUpsert, Nodo, NodoUpsert,
   Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware, Toast, Vista, nodoOperativo,
+  HistorialCuartel,
 } from './models';
 
 export interface HumedadParcela {
@@ -53,6 +54,7 @@ export class VitiStore {
   readonly alertas = signal<Alerta[]>([]);
   readonly analisisIa = signal<AnalisisIaResponse | null>(null);
   readonly benchmarkIa = signal<BenchmarkIaResponse | null>(null);
+  readonly historialCuarteles = signal<HistorialCuartel[]>([]);
   readonly cargado = signal(false);
   readonly errorConexion = signal<string | null>(null);
 
@@ -201,6 +203,17 @@ export class VitiStore {
     this.logPaquetes.set(log); this.alertas.set(alertas);
     this.analisisIa.set(ia); this.benchmarkIa.set(bench);
     this.ticketsSoporte.set(tickets);
+  }
+
+  /** Historial productivo por cuartel (ultimos 7 dias de datos medidos). */
+  async refrescarHistorial(): Promise<void> {
+    try {
+      const fId = this.fincaActivaId();
+      const r = await this.api.historialCuarteles(fId, 7);
+      if (this.fincaActivaId() === fId) this.historialCuarteles.set(r.cuarteles);
+    } catch {
+      // Se reintenta en el siguiente ciclo
+    }
   }
 
   /** Refresco liviano del Monitor en vivo: solo nodos y ultimas lecturas de la finca activa. */

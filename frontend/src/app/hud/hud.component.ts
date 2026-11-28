@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
 import { I18nService } from '../core/i18n.service';
-import { LEYENDAS, riesgoMildiuPct } from '../core/layout';
+import { LEYENDAS, riesgoBotrytisPct, riesgoMildiuPct, riesgoOidioPct } from '../core/layout';
 import {
   CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo, Insumo,
   LaborCreate, Lote, Nodo, NodoUpsert, Operario, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista, nodoOperativo
@@ -37,6 +37,7 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   readonly ahoraMs = signal(Date.now());
   private relojHandle = setInterval(() => this.ahoraMs.set(Date.now()), 1000);
   private vivoHandle: ReturnType<typeof setInterval> | null = null;
+  private historialHandle: ReturnType<typeof setInterval> | null = null;
 
   /** Nodos operativos de la finca activa con su ultima lectura. */
   readonly nodosVivo = computed(() =>
@@ -61,7 +62,7 @@ export class HudComponent implements AfterViewInit, OnDestroy {
    */
   readonly capasDisponibles = computed<CapaCalor[]>(() => {
     const lecturas = this.nodosVivo().map(n => n.ultimaLectura).filter(l => !!l);
-    const capas: CapaCalor[] = ['humedad', 'drenaje', 'humAire', 'tempAire', 'mildiu'];
+    const capas: CapaCalor[] = ['humedad', 'drenaje', 'humAire', 'tempAire', 'mildiu', 'oidio', 'botrytis', 'helada'];
     if (lecturas.some(l => l!.temperaturaSueloC != null)) capas.push('temperatura');
     if (lecturas.some(l => l!.gasHumoPpm != null)) capas.push('riesgo');
     return capas;
@@ -81,6 +82,9 @@ export class HudComponent implements AfterViewInit, OnDestroy {
       case 'tempAire': return `${l.temperaturaAmbienteC.toFixed(1)} °C`;
       case 'temperatura': return l.temperaturaSueloC == null ? '--' : `${l.temperaturaSueloC.toFixed(1)} °C`;
       case 'mildiu': return `${riesgoMildiuPct(l).toFixed(0)} %`;
+      case 'oidio': return `${riesgoOidioPct(l).toFixed(0)} %`;
+      case 'botrytis': return `${riesgoBotrytisPct(l).toFixed(0)} %`;
+      case 'helada': return `${l.temperaturaAmbienteC.toFixed(1)} °C`;
       case 'riesgo': return l.gasHumoPpm == null ? '--' : `${l.gasHumoPpm.toFixed(0)} ppm`;
     }
   }
@@ -93,6 +97,9 @@ export class HudComponent implements AfterViewInit, OnDestroy {
       case 'humedad': return l.humedadSueloPct < 30 ? 'alto' : l.humedadSueloPct < 36 ? 'warn' : 'ok';
       case 'drenaje': return l.humedadSueloPct >= 85 ? 'alto' : l.humedadSueloPct >= 75 ? 'warn' : 'ok';
       case 'mildiu': { const r = riesgoMildiuPct(l); return r >= 75 ? 'alto' : r >= 55 ? 'warn' : 'ok'; }
+      case 'oidio': { const r = riesgoOidioPct(l); return r >= 75 ? 'alto' : r >= 55 ? 'warn' : 'ok'; }
+      case 'botrytis': { const r = riesgoBotrytisPct(l); return r >= 75 ? 'alto' : r >= 55 ? 'warn' : 'ok'; }
+      case 'helada': return l.temperaturaAmbienteC <= 2 ? 'alto' : l.temperaturaAmbienteC <= 5 ? 'warn' : 'ok';
       case 'tempAire': return l.temperaturaAmbienteC >= 32 ? 'alto' : l.temperaturaAmbienteC >= 28 ? 'warn' : 'ok';
       case 'humAire': return l.humedadAmbientePct >= 85 ? 'alto' : l.humedadAmbientePct >= 70 ? 'warn' : 'ok';
       case 'riesgo': { const g = l.gasHumoPpm ?? 0; return g >= 120 ? 'alto' : g >= 60 ? 'warn' : 'ok'; }
@@ -195,6 +202,20 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   fincaPerfil: PerfilTopografico = 'ValleEnL';
 
   constructor() {
+    // Historial productivo por cuartel (P2) mientras el Resumen esta abierto
+    effect(() => {
+      const abierto = this.store.vista() === null && this.vistaActual() === 'dashboard';
+      this.store.fincaActivaId();
+      if (abierto && !this.historialHandle) {
+        void this.store.refrescarHistorial();
+        this.historialHandle = setInterval(() => void this.store.refrescarHistorial(), 30000);
+      } else if (!abierto && this.historialHandle) {
+        clearInterval(this.historialHandle);
+        this.historialHandle = null;
+      } else if (abierto) {
+        void this.store.refrescarHistorial();
+      }
+    });
     // Si la capa elegida ya no tiene datos reales en la finca activa, volver a humedad de suelo
     effect(() => {
       const disponibles = this.capasDisponibles();

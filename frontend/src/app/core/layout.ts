@@ -161,6 +161,24 @@ export const riesgoMildiuPct = (l: Lectura) => {
     + ((l.lluviaMm ?? 0) > 2 ? 14 : 0);
   return Math.min(95, Math.max(0, score));
 };
+/** Oidio (Erysiphe necator): optimo 20-27 C con humedad del aire 40-70 % (igual que AgroRiesgos.cs). */
+export const riesgoOidioPct = (l: Lectura) => {
+  const t = l.temperaturaAmbienteC, h = l.humedadAmbientePct;
+  const pt = t >= 20 && t <= 27 ? 55 : t >= 15 && t <= 30 ? 30 : 5;
+  const ph = h >= 40 && h <= 70 ? 40 : h > 70 && h <= 85 ? 22 : 5;
+  return Math.min(95, pt + ph);
+};
+/** Botrytis (Botrytis cinerea): 15-25 C con humedad del aire >= 90 % (igual que AgroRiesgos.cs). */
+export const riesgoBotrytisPct = (l: Lectura) => {
+  const t = l.temperaturaAmbienteC, h = l.humedadAmbientePct;
+  const pt = t >= 15 && t <= 25 ? 40 : t >= 10 && t <= 30 ? 20 : 3;
+  const ph = h >= 90 ? 50 : h >= 80 ? 32 : h >= 70 ? 15 : 2;
+  return Math.min(95, pt + ph + (l.humedadSueloPct >= 75 ? 5 : 0));
+};
+export const normOidio = (l: Lectura) => clamp01((riesgoOidioPct(l) - 30) / 65);
+export const normBotrytis = (l: Lectura) => clamp01((riesgoBotrytisPct(l) - 30) / 65);
+/** Riesgo de helada: 0 con 8 C o mas, 1 con 0 C o menos. */
+export const normHelada = (l: Lectura) => clamp01((8 - l.temperaturaAmbienteC) / 8);
 /** 0 = 5 °C, 1 = 35 °C (temperatura del aire, sensor del nodo). */
 export const normTempAire = (l: Lectura) => clamp01((l.temperaturaAmbienteC - 5) / 30);
 /** 0 = aire seco (20 %), 1 = aire saturado (100 %). */
@@ -178,4 +196,7 @@ export const LEYENDAS = {
   humAire: { titulo: 'Humedad del aire', min: '20 %', max: '100 %', gradiente: 'linear-gradient(90deg,#ff4757,#ffb84d 40%,#00e08a 70%,#00f0d0)' },
   mildiu: { titulo: 'Riesgo de Mildiu', min: 'Bajo', max: 'Alto', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
   drenaje: { titulo: 'Exceso hidrico / drenaje', min: '60 % drenado', max: '95 % saturado', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
+  oidio: { titulo: 'Riesgo de Oidio', min: 'Bajo', max: 'Alto', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
+  botrytis: { titulo: 'Riesgo de Botrytis', min: 'Bajo', max: 'Alto', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
+  helada: { titulo: 'Riesgo de helada', min: '8 C', max: '0 C', gradiente: 'linear-gradient(90deg,rgba(0,224,138,.25),#ffb84d 55%,#ff2e43)' },
 } as const;

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { CapaCalor, Nodo, PerfilTopografico, nodoOperativo } from '../core/models';
 import { alturaTerreno } from './terrain';
 import {
-  PERFIL_POLIGONO_DEFAULT, Point2D, normDrenaje, normHumAire, normHumedad, normMildiu, normRiesgo, normTempAire, normTemperatura
+  PERFIL_POLIGONO_DEFAULT, Point2D, normBotrytis, normDrenaje, normHelada, normHumAire, normHumedad, normMildiu, normOidio,
+  normRiesgo, normTempAire, normTemperatura
 } from '../core/layout';
 
 const MAX_NODOS = 16;
@@ -201,6 +202,9 @@ export class HeatmapOverlay {
         case 'humAire': objetivo = normHumAire(l); break;
         case 'mildiu': objetivo = normMildiu(l); break;
         case 'drenaje': objetivo = normDrenaje(l); break;
+        case 'oidio': objetivo = normOidio(l); break;
+        case 'botrytis': objetivo = normBotrytis(l); break;
+        case 'helada': objetivo = normHelada(l); break;
       }
       // Sin sensor para esta capa (ej. temperatura de suelo en nodos reales): el nodo no se interpola
       if (objetivo === null) continue;
@@ -215,7 +219,7 @@ export class HeatmapOverlay {
 
     // 0: escala hidrica, 1: escala termica, 2: escala de riesgo (verde -> ambar -> rojo pulsante)
     const layerTypeInt = capa === 'temperatura' || capa === 'tempAire' ? 1
-      : capa === 'riesgo' || capa === 'mildiu' || capa === 'drenaje' ? 2
+      : capa === 'riesgo' || capa === 'mildiu' || capa === 'drenaje' || capa === 'oidio' || capa === 'botrytis' || capa === 'helada' ? 2
       : 0;
 
     this.material.uniforms['u_nodeCount'].value = count;

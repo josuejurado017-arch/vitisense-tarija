@@ -5,6 +5,7 @@ import {
   Alerta, AnalisisIaResponse, BenchmarkIaResponse, CrearFincaDto, FincaVinedo, GatewayDiagnostico, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreada, LaborCreate, Lectura, Lote, LoteUpsert,
   Nodo, NodoDetalle, NodoUpsert, Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware,
+  HistorialCuartel,
 } from './models';
 import { API_BASE } from './api-base';
 
@@ -17,6 +18,11 @@ export class ApiService {
   private get<T>(url: string): Promise<T> {
     return firstValueFrom(this.http.get<T>(`${this.base}${url}`));
   }
+  historialCuarteles(fincaId: number | null, dias = 7): Promise<{ dias: number; cuarteles: HistorialCuartel[] }> {
+    const f = fincaId ? `&fincaId=${fincaId}` : '';
+    return this.get(`/telemetria/historial-cuarteles?dias=${dias}${f}`);
+  }
+
 
   private send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown): Promise<T> {
     return firstValueFrom(this.http.request<T>(method, `${this.base}${url}`, { body }));
