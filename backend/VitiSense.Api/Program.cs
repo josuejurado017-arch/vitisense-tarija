@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Npgsql;
@@ -215,6 +217,22 @@ using (var scope = app.Services.CreateScope())
     {
         logger.LogInformation("Verificando y aplicando esquema de base de datos...");
         await db.Database.EnsureCreatedAsync();
+
+        // Supabase ya trae tablas propias (auth, storage), por lo que EnsureCreated asume
+        // que la base existe y no crea el esquema VitiSense. Se crean las tablas del modelo
+        // explicitamente si el esquema public aun no contiene la tabla central "Parcelas".
+        var conexion = db.Database.GetDbConnection();
+        if (conexion.State != System.Data.ConnectionState.Open) await conexion.OpenAsync();
+        await using (var cmdExiste = conexion.CreateCommand())
+        {
+            cmdExiste.CommandText = "SELECT to_regclass('public.\"Parcelas\"') IS NOT NULL";
+            var existe = (bool)(await cmdExiste.ExecuteScalarAsync() ?? false);
+            if (!existe)
+            {
+                logger.LogInformation("Esquema VitiSense ausente en public: creando tablas del modelo...");
+                await db.Database.GetService<IRelationalDatabaseCreator>().CreateTablesAsync();
+            }
+        }
 
         logger.LogInformation("Sembrando datos iniciales del Valle Central de Tarija...");
         await DbInitializer.SeedAsync(db);
