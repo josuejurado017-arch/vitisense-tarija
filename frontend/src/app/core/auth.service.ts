@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { LoginRequest, LoginResponse, RolUsuario, UsuarioSistema } from './models';
+import { API_BASE } from './api-base';
 
 const TOKEN_KEY = 'vitisense_jwt_token';
 const USER_KEY = 'vitisense_user_data';
@@ -87,7 +88,7 @@ export class AuthService {
 
   async login(credenciales: LoginRequest): Promise<LoginResponse> {
     const res = await firstValueFrom(
-      this.http.post<LoginResponse>('/api/auth/login', credenciales),
+      this.http.post<LoginResponse>(`${API_BASE}/auth/login`, credenciales),
     );
 
     this.token.set(res.token);
@@ -117,7 +118,7 @@ export class AuthService {
 
   async refreshPerfil(): Promise<UsuarioSistema | null> {
     try {
-      const usuario = await firstValueFrom(this.http.get<UsuarioSistema>('/api/auth/perfil'));
+      const usuario = await firstValueFrom(this.http.get<UsuarioSistema>(`${API_BASE}/auth/perfil`));
       this.currentUser.set(usuario);
       try {
         localStorage.setItem(USER_KEY, JSON.stringify(usuario));

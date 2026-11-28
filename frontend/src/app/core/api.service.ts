@@ -6,12 +6,13 @@ import {
   Insumo, Kpis, Labor, LaborCreada, LaborCreate, Lectura, Lote, LoteUpsert,
   Nodo, NodoDetalle, NodoUpsert, Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware,
 } from './models';
+import { API_BASE } from './api-base';
 
-/** Cliente HTTP tipado de la API monolitica (mismo origen -> rutas relativas). */
+/** Cliente HTTP tipado de la API (rutas relativas en monolito, Render cuando el host es *.vercel.app). */
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
-  private readonly base = '/api';
+  private readonly base = API_BASE;
 
   private get<T>(url: string): Promise<T> {
     return firstValueFrom(this.http.get<T>(`${this.base}${url}`));
