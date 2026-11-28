@@ -110,6 +110,9 @@
       <button class="nav-btn" [class.active]="store.vista() === 'agua'" (click)="alternarVista('agua')">
         {{ i18n.t('nav.agua') }}
       </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'calidad'" (click)="alternarVista('calidad')">
+        {{ i18n.t('nav.calidad') }}
+      </button>
       <button class="nav-btn" *ngIf="!auth.isOperario()" [class.active]="store.vista() === 'inventario'" (click)="alternarVista('inventario')">
         {{ i18n.t('nav.inventario') }}
       </button>
@@ -149,6 +152,15 @@
     <button type="button" class="btn-close" aria-label="Cerrar agua y drenaje" (click)="alternarVista('agua')">✕</button>
   </div>
   <app-santa-ana [soloAgua]="true"></app-santa-ana>
+</section>
+
+<section class="modal-panel glass-panel campo-panel" *ngIf="store.vista() === 'calidad'">
+  <div class="sheet-handle"></div>
+  <div class="panel-header">
+    <h2>{{ i18n.t('nav.calidad') }}</h2>
+    <button type="button" class="btn-close" aria-label="Cerrar calidad de la uva" (click)="alternarVista('calidad')">✕</button>
+  </div>
+  <app-santa-ana [soloCalidad]="true"></app-santa-ana>
 </section>
 
 <!-- LEYENDA FLOTANTE (Inferior Izquierda) -->

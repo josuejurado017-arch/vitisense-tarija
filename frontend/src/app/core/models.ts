@@ -10,7 +10,7 @@ export type EstadoNodo =
   | 'Reemplazado';
 
 export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo';
-export type Vista = 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto' | 'campo' | 'agua';
+export type Vista = 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto' | 'campo' | 'agua' | 'calidad';
 export type PerfilTopografico = 'PoligonoQuebrada' | 'ValleEnL' | 'TerrazaRio';
 
 export interface FincaVinedo {

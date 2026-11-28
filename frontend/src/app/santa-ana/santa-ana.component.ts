@@ -14,9 +14,10 @@ interface Operario { id:number; nombre:string; ci:string; cargo:string; fincaId:
 interface Destino { id:number; loteId:number; codigo:string; destino:string; variedad:string; campania:string; cantidadKg:number }
 interface Perfil { id:number; destino:string; variedad:string; campania:string; version:number; aprobadorId:number|null; reglasJson:string }
 interface Regla {parametro:string; unidad:string; metodo:string; min:number|null; max:number|null; esperado:string|null; vigenciaHoras:number; frecuenciaHoras:number; critico:boolean; referencia:string}
-@Component({ selector:'app-santa-ana', standalone:true, imports:[CommonModule,FormsModule], templateUrl:'./santa-ana.component.html', styleUrl:'./santa-ana.component.css', host:{'[class.embedded-water]':'soloAgua'}, styles:[`:host(.embedded-water){height:auto;overflow:visible;background:transparent}:host(.embedded-water) main{padding:0 0 24px}`] })
+@Component({ selector:'app-santa-ana', standalone:true, imports:[CommonModule,FormsModule], templateUrl:'./santa-ana.component.html', styleUrl:'./santa-ana.component.css', host:{'[class.embedded-water]':'soloAgua || soloCalidad'}, styles:[`:host(.embedded-water){height:auto;overflow:visible;background:transparent}:host(.embedded-water) main{padding:0 0 24px}`] })
 export class SantaAnaComponent implements OnInit {
   @Input() soloAgua = false;
+  @Input() soloCalidad = false;
   private http = inject(HttpClient);
   private cdr = inject(ChangeDetectorRef);
   readonly auth = inject(AuthService);
@@ -45,6 +46,7 @@ export class SantaAnaComponent implements OnInit {
   private send<T>(path:string, body:unknown={}, method='POST') { return firstValueFrom(this.http.request<T>(method,`${API_BASE}${path}`,{body})); }
   async ngOnInit() {
     if(this.soloAgua) this.tab='agua';
+    else if(this.soloCalidad) this.tab='calidad';
     await this.cargar();
   }
   async cargar() {
@@ -53,6 +55,10 @@ export class SantaAnaComponent implements OnInit {
       this.contexto=await this.get('/santa-ana/contexto');
       if(this.soloAgua) {
         this.agua=await this.get<Agua[]>(`/santa-ana/agua?dias=${this.dias}`);
+        return;
+      }
+      if(this.soloCalidad) {
+        this.calidad=await this.get<typeof this.calidad>('/santa-ana/calidad');
         return;
       }
       [this.agua,this.calidad,this.cargos]=await Promise.all([this.get<Agua[]>(`/santa-ana/agua?dias=${this.dias}`),this.get<typeof this.calidad>('/santa-ana/calidad'),this.get<Cargo[]>('/santa-ana/cargos?todos=true')]);
