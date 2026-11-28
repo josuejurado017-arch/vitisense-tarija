@@ -29,7 +29,7 @@ public class SimuladorController : ControllerBase
     [HttpPost("ejecutar-ciclo")]
     public async Task<IActionResult> EjecutarCiclo([FromQuery] int? fincaId = null)
     {
-        var queryNodos = _context.Nodos.Where(n => n.NivelCascada > 0);
+        var queryNodos = _context.Nodos.Where(n => n.NivelCascada > 0 && n.Estado != "EnMantenimiento" && n.Estado != "Reemplazado");
         if (fincaId.HasValue && fincaId.Value > 0)
         {
             queryNodos = queryNodos.Where(n => n.FincaId == fincaId.Value);

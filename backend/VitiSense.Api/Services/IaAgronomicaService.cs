@@ -89,7 +89,8 @@ public class IaAgronomicaService
         bool en = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
 
         var parcelasQ = _context.Parcelas.AsQueryable();
-        var nodosQ = _context.Nodos.Where(n => n.NivelCascada > 0);
+        // Nodos en mantenimiento o reemplazados no aportan lecturas al modelo
+        var nodosQ = _context.Nodos.Where(n => n.NivelCascada > 0 && n.Estado != "EnMantenimiento" && n.Estado != "Reemplazado");
         var lotesQ = _context.Lotes.AsQueryable();
 
         if (fincaId.HasValue && fincaId.Value > 0)
@@ -366,7 +367,8 @@ public class IaAgronomicaService
         bool en = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
 
         var parcelasQ = _context.Parcelas.AsQueryable();
-        var nodosQ = _context.Nodos.Where(n => n.NivelCascada > 0);
+        // Nodos en mantenimiento o reemplazados no aportan lecturas al modelo
+        var nodosQ = _context.Nodos.Where(n => n.NivelCascada > 0 && n.Estado != "EnMantenimiento" && n.Estado != "Reemplazado");
         var lotesQ = _context.Lotes.AsQueryable();
         if (fincaId.HasValue && fincaId.Value > 0)
         {

@@ -10,6 +10,10 @@ export type EstadoNodo =
   | 'Reemplazado';
 
 export type CapaCalor = 'humedad' | 'temperatura' | 'riesgo';
+
+/** Nodos fuera de servicio: se dibujan en 3D pero no aportan telemetria a mapas, promedios ni IA. */
+export const ESTADOS_NODO_FUERA_SERVICIO: readonly string[] = ['EnMantenimiento', 'Reemplazado'];
+export const nodoOperativo = (n: { estado: string }): boolean => !ESTADOS_NODO_FUERA_SERVICIO.includes(n.estado);
 export type Vista = 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto';
 export type PerfilTopografico = 'PoligonoQuebrada' | 'ValleEnL' | 'TerrazaRio';
 

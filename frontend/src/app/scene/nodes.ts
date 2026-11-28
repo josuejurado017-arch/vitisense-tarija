@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Nodo, PerfilTopografico } from '../core/models';
+import { Nodo, PerfilTopografico, nodoOperativo } from '../core/models';
 import { alturaTerreno, texturaResplandor } from './terrain';
 import { SLOT_GAP_MS, SLOT_MS } from '../core/store';
 
@@ -112,6 +112,8 @@ export class RedNodos3D {
     for (const nodo of nodosCampo) {
       const origenVisual = this.visualNodos.get(nodo.id);
       if (!origenVisual) continue;
+      // Un nodo en mantenimiento no transmite: se dibuja en gris pero sin enlace ESP-NOW
+      if (!nodoOperativo(nodo)) continue;
 
       const pOrigen = origenVisual.posicion.clone().add(new THREE.Vector3(0, 2.3, 0));
       let pDestino: THREE.Vector3;
@@ -282,6 +284,9 @@ export class RedNodos3D {
 
   /** Color de halo y baliza segun telemetria viva: rojo MQ-2, ambar deficit hidrico, esmeralda/cian optimo. */
   private determinarColorTelemetria(nodo: Nodo): number {
+    if (!nodoOperativo(nodo)) {
+      return 0x64748b; // Gris: nodo en mantenimiento, sin telemetria valida
+    }
     if (nodo.estado === 'AlertaIncendio' || (nodo.ultimaLectura && nodo.ultimaLectura.gasHumoPpm >= 120)) {
       return 0xdc2626; // Rojo alerta MQ-2
     }

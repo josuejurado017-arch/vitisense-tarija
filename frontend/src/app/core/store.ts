@@ -7,7 +7,7 @@ import { parcelaIdDeNodo, parsePoligono } from './layout';
 import {
   Alerta, AnalisisIaResponse, BenchmarkIaResponse, CapaCalor, CrearFincaDto, FincaVinedo, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreate, Lote, LoteUpsert, Nodo, NodoUpsert,
-  Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware, Toast, Vista,
+  Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware, Toast, Vista, nodoOperativo,
 } from './models';
 
 export interface HumedadParcela {
@@ -98,7 +98,7 @@ export class VitiStore {
 
     return parcelas.map(parcela => {
       const propios = nodos.filter(
-        n => n.ultimaLectura && parcelaIdDeNodo(n, parcelas, poly, perfil) === parcela.id
+        n => n.ultimaLectura && nodoOperativo(n) && parcelaIdDeNodo(n, parcelas, poly, perfil) === parcela.id
       );
       const humedadPct = propios.length
         ? propios.reduce((a, n) => a + n.ultimaLectura!.humedadSueloPct, 0) / propios.length

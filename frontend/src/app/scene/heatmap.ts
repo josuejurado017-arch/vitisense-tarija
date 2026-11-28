@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CapaCalor, Nodo, PerfilTopografico } from '../core/models';
+import { CapaCalor, Nodo, PerfilTopografico, nodoOperativo } from '../core/models';
 import { alturaTerreno } from './terrain';
 import { PERFIL_POLIGONO_DEFAULT, Point2D, normHumedad, normRiesgo, normTemperatura } from '../core/layout';
 
@@ -175,7 +175,7 @@ export class HeatmapOverlay {
   }
 
   actualizar(nodos: Nodo[], capa: CapaCalor, tiempoSegundos: number): void {
-    const nodosConLectura = nodos.filter(n => n.nivelCascada > 0 && n.ultimaLectura);
+    const nodosConLectura = nodos.filter(n => n.nivelCascada > 0 && n.ultimaLectura && nodoOperativo(n));
     const count = Math.min(nodosConLectura.length, MAX_NODOS);
 
     for (let i = 0; i < count; i++) {

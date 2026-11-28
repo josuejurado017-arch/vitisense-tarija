@@ -45,7 +45,10 @@ public class DashboardController : ControllerBase
         var alertas = await alertasQ.ToListAsync();
         var labores = await laboresQ.ToListAsync();
 
-        var idsNodosFinca = nodos.Select(n => n.Id).ToHashSet();
+        // Promedios de telemetria solo con nodos operativos (excluye mantenimiento / reemplazados)
+        var idsNodosFinca = nodos
+            .Where(n => n.Estado != "EnMantenimiento" && n.Estado != "Reemplazado")
+            .Select(n => n.Id).ToHashSet();
 
         // Obtener la última lectura de cada nodo de la finca
         var ultimasLecturas = await _context.Lecturas
