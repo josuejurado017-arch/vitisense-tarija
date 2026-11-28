@@ -4,16 +4,17 @@ import { HudComponent } from './hud/hud.component';
 import { LoginComponent } from './auth/login.component';
 import { VitiStore } from './core/store';
 import { AuthService } from './core/auth.service';
+import { AssistantComponent } from './assistant/assistant.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [SceneComponent, HudComponent, LoginComponent],
+  imports: [SceneComponent, HudComponent, LoginComponent, AssistantComponent],
   template: `
     <main class="vitisense-viewport">
-      <app-scene></app-scene>
       @if (auth.isAuthenticated()) {
-        <app-hud></app-hud>
+        @defer (on immediate) { <app-scene></app-scene><app-hud></app-hud> }
+        <app-assistant></app-assistant>
       } @else {
         <app-login></app-login>
       }

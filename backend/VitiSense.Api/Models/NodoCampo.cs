@@ -4,6 +4,7 @@ namespace VitiSense.Api.Models;
 
 public class NodoCampo
 {
+    public bool GeografiaVerificada { get; set; }
     public int Id { get; set; }
     public int FincaId { get; set; } = 1;
 

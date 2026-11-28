@@ -11,6 +11,10 @@ public class Operario
     public int? FincaId { get; set; }
     public int? ParcelaId { get; set; }
     public int? UsuarioId { get; set; }
+    public bool Activo { get; set; } = true;
+    [JsonIgnore] public string? Telefono { get; set; }
+    [JsonIgnore] public int? TelefonoActualizadoPor { get; set; }
+    [JsonIgnore] public DateTime? TelefonoActualizadoUtc { get; set; }
 
     [JsonIgnore]
     public FincaVinedo? Finca { get; set; }

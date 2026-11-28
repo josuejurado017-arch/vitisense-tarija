@@ -4,6 +4,7 @@ namespace VitiSense.Api.Models;
 
 public class AlertaPerimetral
 {
+    public string Origen { get; set; } = "Desconocida";
     public int Id { get; set; }
     public int NodoOrigenId { get; set; }
 

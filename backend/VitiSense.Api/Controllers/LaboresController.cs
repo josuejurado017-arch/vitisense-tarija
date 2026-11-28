@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using VitiSense.Api.Campo;
 using System.Security.Claims;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
@@ -86,169 +87,44 @@ public class LaboresController : ControllerBase
     }
 
     /// <summary>
-    /// Registra una labor agronómica descontando automáticamente el stock del insumo utilizado.
+    /// Registra una labor y sus consumos en una sola transaccion compartida con Telegram.
+    /// No genera lecturas ni estados de bateria simulados: las mediciones llegan desde el gateway real.
     /// </summary>
     [HttpPost]
     [Authorize(Roles = $"{RolesUsuario.OperarioCampo},{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
     public async Task<IActionResult> Create([FromBody] LaborCreateDto dto)
     {
-        if (dto.ParcelaId <= 0 || dto.OperarioId <= 0)
+        var actor = await HttpContext.RequestServices.GetRequiredService<CampoAccess>().FromPrincipal(User);
+        var materials = dto.Materiales ?? [];
+        if (materials.Count == 0 && dto.InsumoId is > 0 && dto.CantidadUsada > 0)
+            materials.Add(new(dto.InsumoId.Value, dto.CantidadUsada.ToString(System.Globalization.CultureInfo.InvariantCulture), ""));
+        foreach (var m in materials.Where(m => string.IsNullOrWhiteSpace(m.Unidad)).ToList())
         {
-            return BadRequest(new { mensaje = "ParcelaId y OperarioId son requeridos." });
+            var product = await _context.Insumos.FindAsync(m.InsumoId);
+            materials[materials.IndexOf(m)] = m with { Unidad = product?.Unidad ?? "" };
         }
-
-        var parcela = await _context.Parcelas.FindAsync(dto.ParcelaId);
-        if (parcela == null)
+        var work = await HttpContext.RequestServices.GetRequiredService<TrabajoService>().Complete(actor, new TrabajoCommand
         {
-            return NotFound(new { mensaje = $"Parcela con ID {dto.ParcelaId} no encontrada." });
-        }
-
-        var operario = await _context.Operarios.FindAsync(dto.OperarioId);
-        if (operario == null)
-        {
-            return NotFound(new { mensaje = $"Operario con ID {dto.OperarioId} no encontrado." });
-        }
-
-        if ((operario.FincaId.HasValue && operario.FincaId != parcela.FincaId)
-            || (operario.ParcelaId.HasValue && operario.ParcelaId != parcela.Id))
-            return BadRequest(new { mensaje = "El operario no esta asignado a esa finca o parcela." });
-
-        decimal costoCalculado = dto.CostoTotalBob ?? 0;
-        InsumoAgricola? insumo = null;
-
-        // Descuento automático de stock si se utilizó un insumo
-        if (dto.InsumoId.HasValue && dto.InsumoId.Value > 0)
-        {
-            insumo = await _context.Insumos.FindAsync(dto.InsumoId.Value);
-            if (insumo == null)
-            {
-                return NotFound(new { mensaje = $"Insumo con ID {dto.InsumoId.Value} no encontrado." });
-            }
-
-            if (dto.CantidadUsada > 0)
-            {
-                if (insumo.StockActual < dto.CantidadUsada)
-                {
-                    return BadRequest(new
-                    {
-                        mensaje = $"Stock insuficiente para {insumo.Nombre}. Disponible: {insumo.StockActual} {insumo.Unidad}, Solicitado: {dto.CantidadUsada} {insumo.Unidad}."
-                    });
-                }
-
-                // Descontar inventario
-                insumo.StockActual -= dto.CantidadUsada;
-
-                // Calcular costo si no vino explícito
-                if (costoCalculado == 0)
-                {
-                    costoCalculado = Convert.ToDecimal(dto.CantidadUsada) * insumo.CostoUnitarioBob;
-                }
-            }
-        }
-
-        var labor = new LaborCampo
-        {
+            Idempotencia = dto.Idempotencia ?? Guid.NewGuid(),
             ParcelaId = dto.ParcelaId,
             OperarioId = dto.OperarioId,
-            TipoLabor = string.IsNullOrWhiteSpace(dto.TipoLabor) ? "Riego por Goteo" : dto.TipoLabor,
-            FechaUtc = dto.FechaUtc ?? DateTime.UtcNow,
+            Actividad = string.IsNullOrWhiteSpace(dto.TipoLabor) ? "Riego por Goteo" : dto.TipoLabor,
+            Observaciones = dto.Notas ?? "",
             Horas = dto.Horas > 0 ? dto.Horas : 1.0,
-            InsumoId = dto.InsumoId > 0 ? dto.InsumoId : null,
-            CantidadUsada = dto.CantidadUsada,
-            CostoTotalBob = costoCalculado,
-            Notas = dto.Notas
-        };
-
-        var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if (!string.IsNullOrEmpty(userIdClaim) && int.TryParse(userIdClaim, out var userId))
-        {
-            labor.UsuarioId = userId;
-        }
-
-        await _context.Labores.AddAsync(labor);
-
-        // Efecto físico en telemetría de campo:
-        // Si se ejecuta Riego o Fertirriego, los sensores capacitivos de la parcela registran el incremento de humedad radicular.
-        // Si se ejecuta Mantenimiento Nodos, se restablece la batería solar/18650 de los nodos del sector.
-        var todosNodos = await _context.Nodos
-            .Where(n => n.NivelCascada > 0 && n.FincaId == parcela.FincaId)
-            .ToListAsync();
-        var nodosParcela = todosNodos.Where(n => n.ParcelaId == parcela.Id).ToList();
-        if (nodosParcela.Count == 0)
-        {
-            var nombreParcela = parcela.Nombre.ToLowerInvariant();
-            nodosParcela = todosNodos.Where(n =>
-                ((nombreParcela.Contains("norte") || nombreParcela.Contains("tolomosa")) && n.PosicionZ3D <= -22) ||
-                ((nombreParcela.Contains("central") || nombreParcela.Contains("lazaretto")) && n.PosicionZ3D >= -18 && n.PosicionZ3D <= 32) ||
-                ((nombreParcela.Contains("quebrada") || nombreParcela.Contains("perimetral") || nombreParcela.Contains("uriondo")) && n.PosicionZ3D >= 36)
-            ).ToList();
-        }
-
-        if (labor.TipoLabor.Contains("Riego", StringComparison.OrdinalIgnoreCase) ||
-            labor.TipoLabor.Contains("Fertirriego", StringComparison.OrdinalIgnoreCase))
-        {
-            var rnd = new Random();
-            foreach (var nodo in nodosParcela)
-            {
-                await _context.Lecturas.AddAsync(new LecturaTelemetria
-                {
-                    NodoId = nodo.Id,
-                    FechaHoraUtc = DateTime.UtcNow,
-                    TemperaturaSueloC = Math.Round(18.8 + rnd.NextDouble() * 1.4, 2),
-                    HumedadSueloPct = Math.Round(Math.Max(parcela.UmbralHumedadMinPct + 6.5, 44.5) + rnd.NextDouble() * 2.5, 2),
-                    TemperaturaAmbienteC = 23.4,
-                    HumedadAmbientePct = 46.0,
-                    GasHumoPpm = nodo.TieneSensorHumoMq2 ? 14.0 : 0.0,
-                    VoltajeBateria = Math.Round(3.55 + (nodo.PorcentajeBateria / 100.0) * 0.65, 2),
-                    FlagsEstado = 0b00000100
-                });
-            }
-
-            var idsNodos = nodosParcela.Select(n => n.Id).ToList();
-            var alertasHidricas = await _context.Alertas
-                .Where(a => !a.Atendida && a.TipoAlerta == "EstresHidricoSevero" && idsNodos.Contains(a.NodoOrigenId))
-                .ToListAsync();
-            foreach (var al in alertasHidricas)
-            {
-                al.Atendida = true;
-                al.FechaAtencionUtc = DateTime.UtcNow;
-                al.UsuarioAtencionId = labor.UsuarioId;
-            }
-        }
-        else if (labor.TipoLabor.Contains("Mantenimiento", StringComparison.OrdinalIgnoreCase))
-        {
-            var idsNodos = nodosParcela.Select(n => n.Id).ToList();
-            foreach (var nodo in nodosParcela)
-            {
-                if (nodo.PorcentajeBateria < 85) nodo.PorcentajeBateria = 96;
-                if (nodo.Estado == "DeepSleep" || nodo.Estado == "PerdidaSincronia") nodo.Estado = "Activo";
-            }
-
-            var alertasBat = await _context.Alertas
-                .Where(a => !a.Atendida && a.TipoAlerta == "BateriaCritica" && idsNodos.Contains(a.NodoOrigenId))
-                .ToListAsync();
-            foreach (var al in alertasBat)
-            {
-                al.Atendida = true;
-                al.FechaAtencionUtc = DateTime.UtcNow;
-                al.UsuarioAtencionId = labor.UsuarioId;
-            }
-        }
-
-        await _context.SaveChangesAsync();
-
+            Materiales = materials
+        });
+        var labor = await _context.Labores.FirstAsync(l => l.Id == work.LaborId);
+        var insumo = dto.InsumoId is > 0 ? await _context.Insumos.FindAsync(dto.InsumoId.Value) : null;
         return StatusCode(201, new
         {
-            mensaje = "Labor registrada con exito y stock descontado.",
+            mensaje = "Trabajo guardado. El material se desconto una sola vez. Las mediciones deben llegar desde su fuente real.",
+            trabajoId = work.Id,
             laborId = labor.Id,
-            parcela = parcela.Nombre,
-            operario = operario.Nombre,
-            tipoLabor = labor.TipoLabor,
-            insumoUtilizado = insumo != null ? insumo.Nombre : "Ninguno",
-            stockRestante = insumo != null ? insumo.StockActual : (double?)null,
-            costoTotalBob = User.IsInRole(RolesUsuario.OperarioCampo) ? 0m : labor.CostoTotalBob
+            parcela = (await _context.Parcelas.FirstAsync(p => p.Id == labor.ParcelaId)).Nombre,
+            insumoUtilizado = insumo?.Nombre ?? "Ninguno",
+            stockRestante = insumo?.StockActual,
+            costoTotalBob = actor.Admin ? labor.CostoTotalBob : 0m
         });
     }
-
     // Politica de inmutabilidad: no existe borrado fisico de labores de campo completadas (auditoria permanente).
 }

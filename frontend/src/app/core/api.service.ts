@@ -5,6 +5,7 @@ import {
   Alerta, AnalisisIaResponse, BenchmarkIaResponse, CrearFincaDto, FincaVinedo, GatewayDiagnostico, GatewayDispositivo,
   Insumo, Kpis, Labor, LaborCreada, LaborCreate, Lectura, Lote, LoteUpsert,
   Nodo, NodoDetalle, NodoUpsert, Operario, OperarioCreate, OrdenTrabajo, PaqueteLog, Parcela, ParcelaUpsert, TicketSoporteHardware,
+  CampoEstado, CampoEnlaces, CampoMapa, CampoOperario, CampoResumen, InvitacionTelegram,
 } from './models';
 import { API_BASE } from './api-base';
 
@@ -100,4 +101,31 @@ export class ApiService {
   crearLote = (l: LoteUpsert) => this.send<Lote>('POST', '/lotes', l);
   actualizarLote = (id: number, l: LoteUpsert) => this.send<Lote>('PUT', `/lotes/${id}`, l);
   eliminarLote = (id: number) => this.send<{ mensaje: string }>('DELETE', `/lotes/${id}`);
+
+  // Campo / Telegram / bitacora (autorizacion en servidor, no solo ocultar botones)
+  campoEstado = () => this.get<CampoEstado>('/campo/admin/estado');
+  campoOperarios = () => this.get<CampoOperario[]>('/campo/admin/operarios');
+  campoTelefono = (id: number, telefono: string) => this.send<{ mensaje: string }>('PUT', `/campo/admin/operarios/${id}/telefono`, { telefono });
+  campoInvitacion = (id: number) => this.send<InvitacionTelegram>('POST', `/campo/admin/operarios/${id}/invitacion`, {});
+  campoRevocar = (id: number) => this.send<unknown>('POST', `/campo/admin/operarios/${id}/revocar`, {});
+  campoActivo = (id: number, activo: boolean) => this.send<unknown>('PUT', `/campo/admin/operarios/${id}/estado`, { activo });
+  campoAsignacion = (id: number, fincaId: number, parcelaIds: number[]) => this.send<unknown>('PUT', `/campo/admin/operarios/${id}/asignacion`, { fincaId, parcelaIds });
+  campoPrueba = (id: number) => this.send<{ mensaje: string; telegramActivo: boolean }>('POST', `/campo/admin/operarios/${id}/prueba`, {});
+  campoAuditoria = () => this.get<{ id: number; accion: string; detalle: string; fechaUtc: string; operarioId?: number }[]>('/campo/admin/auditoria');
+  campoNotificaciones = () => this.get<{ id: string; estado: string; enviadaUtc?: string; recibidaUtc?: string }[]>('/campo/admin/notificaciones');
+  campoEnlaces = () => this.get<CampoEnlaces>('/campo/enlaces');
+  campoResumen = () => this.get<CampoResumen>('/campo/resumen');
+  campoMapa = () => this.get<CampoMapa>('/campo/mapa');
+  campoSubirAdjunto = (archivo: File, datos: { incidenciaId?: number; trabajoId?: number; muestraId?: number }) => {
+    const body = new FormData();
+    body.append('archivo', archivo);
+    if (datos.incidenciaId) body.append('incidenciaId', String(datos.incidenciaId));
+    if (datos.trabajoId) body.append('trabajoId', String(datos.trabajoId));
+    if (datos.muestraId) body.append('muestraId', String(datos.muestraId));
+    return firstValueFrom(this.http.post<{ id: string; estado: string }>(`${this.base}/campo/adjuntos`, body));
+  };
+  campoDescargarAdjunto = (id: string): Promise<Blob> =>
+    firstValueFrom(this.http.get(`${this.base}/campo/adjuntos/${id}`, { responseType: 'blob' }));
+  campoGeografia = (id: number, geoJson: string, fuente: string) =>
+    this.send<unknown>('PUT', `/campo/parcelas/${id}/geografia`, { geoJson: JSON.parse(geoJson), verificado: true, fuente });
 }

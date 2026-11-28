@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -9,6 +11,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using VitiSense.Api.Data;
 using VitiSense.Api.Services;
+using VitiSense.Api.Campo;
 
 var options = new WebApplicationOptions
 {
@@ -71,6 +74,7 @@ builder.Services.AddScoped<CampoScope>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
+    c.MapType<IFormFile>(() => new OpenApiSchema { Type = "string", Format = "binary" });
     c.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "VitiSense Tarija API",
@@ -177,7 +181,7 @@ else
 }
 
 // Si la base de datos local aún no existe, crearla automáticamente
-if (resolvedConnectionString.Contains("localhost"))
+if (builder.Configuration.GetValue("Database:Initialize", false) && resolvedConnectionString.Contains("localhost"))
 {
     try
     {
@@ -201,14 +205,42 @@ if (resolvedConnectionString.Contains("localhost"))
 
 builder.Services.AddDbContext<VitiSenseDbContext>(options =>
 {
-    options.UseNpgsql(resolvedConnectionString);
+    var historySchema = new NpgsqlConnectionStringBuilder(resolvedConnectionString).SearchPath ?? "public";
+    options.UseNpgsql(resolvedConnectionString, pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", historySchema));
 });
 
 builder.Services.AddScoped<IaAgronomicaService>();
+var telegramSection = builder.Configuration.GetSection("Telegram");
+builder.Services.Configure<TelegramOptions>(telegramSection);
+builder.Services.Configure<DispositivosOptions>(builder.Configuration.GetSection("Dispositivos"));
+builder.Services.Configure<ModoDemoOptions>(builder.Configuration.GetSection("ModoDemo"));
+// Telegram:Simulado=true solo en pruebas: nunca abre conexiones con Telegram ni envia a personas reales.
+if (telegramSection.GetValue<bool>("Simulado"))
+    builder.Services.AddSingleton<ITelegramTransport, TelegramSimuladoTransport>();
+else
+    builder.Services.AddSingleton<ITelegramTransport, TelegramService>();
+builder.Services.AddScoped<CampoAccess>();
+builder.Services.AddScoped<VitiSense.Api.SantaAna.SantaAnaService>();
+builder.Services.AddScoped<LinkService>();
+builder.Services.AddScoped<TrabajoService>();
+builder.Services.AddScoped<BitacoraService>();
+builder.Services.AddScoped<TelegramUpdateHandler>();
+builder.Services.AddScoped<NotificationService>();
+builder.Services.AddHostedService<TelegramWorker>();
+builder.Services.AddSingleton<TelegramRuntime>();
 
 var app = builder.Build();
 
+// Migracion explicita, sin semillas ni cambios de finca. Desactivada por defecto.
+if (builder.Configuration.GetValue("Database:ApplyMigrations", false))
+{
+    using var migrationScope = app.Services.CreateScope();
+    await migrationScope.ServiceProvider.GetRequiredService<VitiSenseDbContext>().Database.MigrateAsync();
+    if (builder.Configuration.GetValue("Database:MigrateOnly", false)) return;
+}
+
 // 6. Inicialización de Base de Datos y Semilla de Datos
+if (builder.Configuration.GetValue("Database:Initialize", false))
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<VitiSenseDbContext>();
@@ -218,7 +250,6 @@ using (var scope = app.Services.CreateScope())
     {
         logger.LogInformation("Verificando y aplicando esquema de base de datos...");
         await db.Database.EnsureCreatedAsync();
-        await CampoSchema.ApplyAsync(db);
 
         // Supabase ya trae tablas propias (auth, storage), por lo que EnsureCreated asume
         // que la base existe y no crea el esquema VitiSense. Se crean las tablas del modelo
@@ -227,7 +258,7 @@ using (var scope = app.Services.CreateScope())
         if (conexion.State != System.Data.ConnectionState.Open) await conexion.OpenAsync();
         await using (var cmdExiste = conexion.CreateCommand())
         {
-            cmdExiste.CommandText = "SELECT to_regclass('public.\"Parcelas\"') IS NOT NULL";
+            cmdExiste.CommandText = "SELECT to_regclass('\"Parcelas\"') IS NOT NULL";
             var existe = (bool)(await cmdExiste.ExecuteScalarAsync() ?? false);
             if (!existe)
             {
@@ -236,6 +267,13 @@ using (var scope = app.Services.CreateScope())
             }
         }
 
+        await CampoSchema.ApplyAsync(db);
+        // EnsureCreated no crea la tabla de historial. En bases creadas por EnsureCreated
+        // (o en esquemas aislados de pruebas) se crea antes de migrar para que MigrateAsync
+        // no falle con "relation __EFMigrationsHistory does not exist".
+        // EnsureCreated solo inicializa una BD nueva. Los cambios incrementales se
+        // registran en __EFMigrationsHistory sin recrear ni vaciar tablas existentes.
+        await db.Database.MigrateAsync();
         logger.LogInformation("Sembrando datos iniciales del Valle Central de Tarija...");
         await DbInitializer.SeedAsync(db);
         logger.LogInformation("Base de datos lista con Usuarios RBAC, Gateway, Nodos, Parcelas, Insumos, Operarios y Lotes.");
@@ -260,12 +298,11 @@ app.Use(async (context, next) =>
     {
         if (context.Request.Path.StartsWithSegments("/api") && !context.Response.HasStarted)
         {
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.StatusCode = ex is CampoException ce ? ce.Status : StatusCodes.Status500InternalServerError;
             context.Response.ContentType = "application/json; charset=utf-8";
-            var detalle = ex.InnerException?.Message ?? ex.Message;
             await context.Response.WriteAsJsonAsync(new
             {
-                mensaje = $"Error interno del servidor: {detalle}"
+                mensaje = ex is CampoException error ? error.Message : "No se pudo guardar. Reintenta con la misma confirmacion o consulta al encargado."
             });
             return;
         }
@@ -328,7 +365,7 @@ app.Use(async (context, next) =>
             return;
         }
         var operario = await db.Operarios.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(o => o.UsuarioId == usuarioId && o.Usuario != null && o.Usuario.Activo);
+            .FirstOrDefaultAsync(o => o.UsuarioId == usuarioId && o.Activo && o.Usuario != null && o.Usuario.Activo);
         if (operario?.FincaId == null)
         {
             context.Response.StatusCode = 403;
@@ -338,6 +375,7 @@ app.Use(async (context, next) =>
         campo.OperarioId = operario.Id;
         campo.FincaId = operario.FincaId;
         campo.ParcelaId = operario.ParcelaId;
+        campo.ParcelaIds = await db.OperarioParcelas.Where(x => x.OperarioId == operario.Id).Select(x => x.ParcelaId).ToArrayAsync();
     }
     await next();
 });

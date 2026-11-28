@@ -1,0 +1,37 @@
+<button type="button" class="assistant-launch" (click)="open.set(!open())" [attr.aria-expanded]="open()" aria-controls="assistant-panel">Asistente IA</button>
+@if (open()) {
+  <section id="assistant-panel" class="assistant-panel" role="region" aria-label="Asistente IA">
+    <header><h2>Asistente IA</h2><button type="button" aria-label="Cerrar asistente" (click)="open.set(false)">✕</button></header>
+    <p class="note">Consulta guiada del motor local. No ejecuta trabajos ni aprueba recomendaciones.</p>
+    @if (!auth.canApproveIa()) {
+      <p role="status">Tu cuenta no tiene permiso para consultar el análisis IA.</p>
+    } @else {
+      <label>Parcela consultada
+        <select [value]="parcel()?.id ?? ''" (change)="selectParcel($event)">
+          <option value="" disabled>Selecciona una parcela</option>
+          @for (p of store.parcelas(); track p.id) { <option [value]="p.id">{{ p.nombre }}</option> }
+        </select>
+      </label>
+      @if (!parcel()) { <p role="status">Selecciona una parcela. No hay datos suficientes.</p> }
+      @else if (loading()) { <p role="status">Consultando análisis…</p> }
+      @else if (error()) {
+        <p role="alert">{{ error() }}</p><button type="button" (click)="retry()">Reintentar</button>
+      } @else {
+        <h3>Sugerencias y explicación</h3>
+        <p>{{ answer(1, prediction()) }}</p>
+        @if (timestamp()) { <p class="note">Fecha del análisis (UTC): {{ timestamp() }}</p> }
+      }
+      <h3>¿En qué te ayudo?</h3>
+      <div class="questions">
+        @for (q of questions; track q; let i = $index) {
+          <button type="button" [disabled]="loading() || !!error() || !parcel()" (click)="ask(i)">{{ q }}</button>
+        }
+      </div>
+      <div class="conversation" role="log" aria-label="Conversación" aria-live="polite">
+        @for (message of messages(); track $index) {
+          <p [class.user]="message.role === 'Tú'"><strong>{{ message.role }}:</strong> {{ message.text }}</p>
+        }
+      </div>
+    }
+  </section>
+}

@@ -537,13 +537,14 @@ export class VitiStore {
     }
   }
 
-  async crearOperario(o: OperarioCreate, id?: number): Promise<boolean> {
+  async crearOperario(o: OperarioCreate, id?: number, onPhoneError?: (mensaje: string) => void): Promise<boolean> {
     try {
       const creado = id ? await this.api.actualizarOperario(id, o) : await this.api.crearOperario(o);
       this.operarios.set(await this.api.operarios(this.fincaActivaId()));
       this.toast('ok', id ? 'Operario actualizado' : 'Operario registrado', `${creado.nombre} (${creado.cargo})`);
       return true;
     } catch (e) {
+      if ((e as { error?: { campo?: string } }).error?.campo === 'telefono') onPhoneError?.(this.mensajeError(e));
       this.toast('error', 'Error registrando operario', this.mensajeError(e));
       return false;
     }

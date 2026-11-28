@@ -3,13 +3,15 @@ using VitiSense.Api.Models;
 
 namespace VitiSense.Api.Data;
 
-public class VitiSenseDbContext : DbContext
+public partial class VitiSenseDbContext : DbContext
 {
     private readonly CampoScope _campo;
     public bool CampoRestringido => _campo.Restringido;
     public int? CampoOperarioId => _campo.OperarioId;
     public int? CampoFincaId => _campo.FincaId;
     public int? CampoParcelaId => _campo.ParcelaId;
+    public int[] CampoParcelas => _campo.ParcelaIds;
+    public bool CampoTodasParcelas => false; // Sin asignacion explicita no significa acceso a toda la finca.
 
     public VitiSenseDbContext(DbContextOptions<VitiSenseDbContext> options, CampoScope campo) : base(options)
     {
@@ -34,6 +36,8 @@ public class VitiSenseDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        ConfigureCampo(modelBuilder);
+        ConfigureSantaAna(modelBuilder);
 
         // Usuarios
         modelBuilder.Entity<UsuarioSistema>(entity =>
@@ -63,7 +67,7 @@ public class VitiSenseDbContext : DbContext
         // Nodos
         modelBuilder.Entity<NodoCampo>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.ParcelaId == CampoParcelaId || e.NivelCascada == 0)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.FincaId == CampoFincaId && (CampoTodasParcelas || e.ParcelaId == CampoParcelaId || (e.ParcelaId.HasValue && CampoParcelas.Contains(e.ParcelaId.Value)) || e.NivelCascada == 0)));
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.CodigoNodo).IsUnique();
 
@@ -86,7 +90,7 @@ public class VitiSenseDbContext : DbContext
         // Lecturas Telemetria
         modelBuilder.Entity<LecturaTelemetria>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.Nodo != null && e.Nodo.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.Nodo.ParcelaId == CampoParcelaId)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.Nodo != null && e.Nodo.FincaId == CampoFincaId && (CampoTodasParcelas || e.Nodo.ParcelaId == CampoParcelaId || (e.Nodo.ParcelaId.HasValue && CampoParcelas.Contains(e.Nodo.ParcelaId.Value)))));
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.NodoId);
             entity.HasIndex(e => e.FechaHoraUtc);
@@ -100,7 +104,7 @@ public class VitiSenseDbContext : DbContext
         // Alertas Perimetrales
         modelBuilder.Entity<AlertaPerimetral>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.NodoOrigen != null && e.NodoOrigen.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.NodoOrigen.ParcelaId == CampoParcelaId)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.NodoOrigen != null && e.NodoOrigen.FincaId == CampoFincaId && (CampoTodasParcelas || e.NodoOrigen.ParcelaId == CampoParcelaId || (e.NodoOrigen.ParcelaId.HasValue && CampoParcelas.Contains(e.NodoOrigen.ParcelaId.Value)))));
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.MensajeIdUnico).IsUnique();
             entity.HasIndex(e => e.FechaHoraUtc);
@@ -119,7 +123,7 @@ public class VitiSenseDbContext : DbContext
         // Parcelas
         modelBuilder.Entity<ParcelaVinedo>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.Id == CampoParcelaId)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.FincaId == CampoFincaId && (CampoTodasParcelas || e.Id == CampoParcelaId || CampoParcelas.Contains(e.Id))));
             entity.HasKey(e => e.Id);
 
             entity.HasOne(e => e.Finca)
@@ -150,7 +154,7 @@ public class VitiSenseDbContext : DbContext
         // Labores
         modelBuilder.Entity<LaborCampo>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.OperarioId == CampoOperarioId && e.Parcela != null && e.Parcela.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.ParcelaId == CampoParcelaId)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.OperarioId == CampoOperarioId && e.Parcela != null && e.Parcela.FincaId == CampoFincaId && (CampoTodasParcelas || e.ParcelaId == CampoParcelaId || CampoParcelas.Contains(e.ParcelaId))));
             entity.HasKey(e => e.Id);
             entity.Property(e => e.CostoTotalBob).HasPrecision(18, 2);
 
@@ -178,7 +182,7 @@ public class VitiSenseDbContext : DbContext
         // Lotes Cosecha
         modelBuilder.Entity<LoteCosecha>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.ParcelaId == CampoParcelaId)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.FincaId == CampoFincaId && (CampoTodasParcelas || e.ParcelaId == CampoParcelaId || CampoParcelas.Contains(e.ParcelaId))));
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.CodigoLote).IsUnique();
 
@@ -196,7 +200,7 @@ public class VitiSenseDbContext : DbContext
         // Recomendaciones IA (Human-in-the-Loop)
         modelBuilder.Entity<RecomendacionIa>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.Parcela != null && e.Parcela.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.ParcelaId == CampoParcelaId)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.Parcela != null && e.Parcela.FincaId == CampoFincaId && (CampoTodasParcelas || e.ParcelaId == CampoParcelaId || CampoParcelas.Contains(e.ParcelaId))));
             entity.ToTable("RecomendacionesIa");
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.FechaGeneracionUtc);
@@ -215,7 +219,7 @@ public class VitiSenseDbContext : DbContext
         // Órdenes de Trabajo (Operarios de Campo)
         modelBuilder.Entity<OrdenTrabajo>(entity =>
         {
-            entity.HasQueryFilter(e => !CampoRestringido || (e.OperarioAsignadoId == CampoOperarioId && e.Parcela != null && e.Parcela.FincaId == CampoFincaId && (!CampoParcelaId.HasValue || e.ParcelaId == CampoParcelaId)));
+            entity.HasQueryFilter(e => !CampoRestringido || (e.OperarioAsignadoId == CampoOperarioId && e.Parcela != null && e.Parcela.FincaId == CampoFincaId && (CampoTodasParcelas || e.ParcelaId == CampoParcelaId || CampoParcelas.Contains(e.ParcelaId))));
             entity.ToTable("OrdenesTrabajo");
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.CodigoOrden).IsUnique();

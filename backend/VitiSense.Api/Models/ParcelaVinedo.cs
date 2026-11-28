@@ -6,6 +6,8 @@ public class ParcelaVinedo
 {
     public int Id { get; set; }
     public int FincaId { get; set; } = 1;
+    public string? GeoJson { get; set; }
+    public DateTime? GeografiaVerificadaUtc { get; set; }
 
     [JsonIgnore]
     public FincaVinedo? Finca { get; set; }

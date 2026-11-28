@@ -4,6 +4,7 @@ namespace VitiSense.Api.Models;
 
 public class LecturaTelemetria
 {
+    public string Origen { get; set; } = "Desconocida";
     public long Id { get; set; }
     public int NodoId { get; set; }
 

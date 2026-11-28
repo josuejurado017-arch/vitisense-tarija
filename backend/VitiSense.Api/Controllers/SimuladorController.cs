@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using VitiSense.Api.Campo;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
 using VitiSense.Api.Models;
@@ -14,12 +16,19 @@ public class SimuladorController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
     private readonly ILogger<SimuladorController> _logger;
+    private readonly ModoDemoOptions _modoDemo;
     private static readonly Random _rnd = new();
 
-    public SimuladorController(VitiSenseDbContext context, ILogger<SimuladorController> logger)
+    public SimuladorController(VitiSenseDbContext context, ILogger<SimuladorController> logger, IOptions<ModoDemoOptions> modoDemo)
     {
         _context = context;
         _logger = logger;
+        _modoDemo = modoDemo.Value;
+    }
+
+    private void EnsureDemo()
+    {
+        if (!_modoDemo.Habilitado) throw new CampoException("La simulacion esta desactivada. No se generan mediciones falsas sin un modo de demostracion autorizado.", 403);
     }
 
     /// <summary>
@@ -29,6 +38,7 @@ public class SimuladorController : ControllerBase
     [HttpPost("ejecutar-ciclo")]
     public async Task<IActionResult> EjecutarCiclo([FromQuery] int? fincaId = null)
     {
+        EnsureDemo();
         var queryNodos = _context.Nodos.Where(n => n.NivelCascada > 0);
         if (fincaId.HasValue && fincaId.Value > 0)
         {
@@ -113,7 +123,8 @@ public class SimuladorController : ControllerBase
                 GasHumoPpm = t.GasHumoPpm,
                 LluviaMm = t.LluviaMm,
                 VoltajeBateria = t.VoltajeBateria,
-                FlagsEstado = t.FlagsEstado
+                FlagsEstado = t.FlagsEstado,
+                Origen = "Simulada"
             };
         }).ToList();
 
@@ -142,6 +153,7 @@ public class SimuladorController : ControllerBase
     [HttpPost("disparar-incendio-perimetro")]
     public async Task<IActionResult> DispararIncendioPerimetro([FromQuery] string? codigoNodo = null)
     {
+        EnsureDemo();
         var targetCode = string.IsNullOrWhiteSpace(codigoNodo) ? "V-10" : codigoNodo.Trim().ToUpperInvariant();
 
         var nodo = await _context.Nodos.FirstOrDefaultAsync(n => n.CodigoNodo.ToUpper() == targetCode);
@@ -164,7 +176,8 @@ public class SimuladorController : ControllerBase
             TipoAlerta = "IncendioFlooding",
             ValorDetectado = gasSpike,
             MensajeIdUnico = msgId,
-            Atendida = false
+            Atendida = false,
+            Origen = "Simulada"
         };
 
         await _context.Alertas.AddAsync(alerta);
@@ -180,7 +193,8 @@ public class SimuladorController : ControllerBase
             HumedadSueloPct = 22.0,
             GasHumoPpm = gasSpike,
             VoltajeBateria = 3.75,
-            FlagsEstado = 0b00001000 // MQ-2 alert
+            FlagsEstado = 0b00001000, // MQ-2 alert
+            Origen = "Simulada"
         };
 
         await _context.Lecturas.AddAsync(lectura);

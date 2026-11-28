@@ -6,6 +6,7 @@ using VitiSense.Api.Models;
 using System.ComponentModel.DataAnnotations;
 using Npgsql;
 using System.Text;
+using VitiSense.Api.Campo;
 
 namespace VitiSense.Api.Controllers;
 
@@ -127,6 +128,7 @@ public class OperariosController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] int? fincaId = null)
     {
+        var puedeVerTelefono = User.IsInRole(RolesUsuario.AdminEnologoBodega) || User.IsInRole(RolesUsuario.SoporteIoTVitiSense);
         var query = _context.Operarios.AsQueryable();
         if (fincaId.HasValue) query = query.Where(o => o.FincaId == fincaId || o.FincaId == null);
         var operarios = await query
@@ -134,6 +136,7 @@ public class OperariosController : ControllerBase
             .OrderBy(o => o.Nombre)
             .Select(o => new {
                 o.Id, o.Nombre, o.Ci, o.Cargo, o.FincaId, o.ParcelaId, o.UsuarioId,
+                Telefono = puedeVerTelefono ? o.Telefono : null,
                 FincaNombre = o.Finca != null ? o.Finca.Nombre : null,
                 ParcelaNombre = o.Parcela != null ? o.Parcela.Nombre : null,
                 Email = o.Usuario != null ? o.Usuario.Email : null,
@@ -144,22 +147,37 @@ public class OperariosController : ControllerBase
         return Ok(operarios);
     }
 
-    [HttpPost]
-    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
+    [HttpPost, AllowAnonymous, ManageCampo]
     public Task<IActionResult> Create([FromBody] OperarioUpsertDto dto) => GuardarOperario(null, dto);
 
-    [HttpPut("{id}")]
-    [Authorize(Roles = $"{RolesUsuario.AdminEnologoBodega},{RolesUsuario.SoporteIoTVitiSense}")]
+    [HttpPut("{id}"), AllowAnonymous, ManageCampo]
     public Task<IActionResult> Update(int id, [FromBody] OperarioUpsertDto dto) => GuardarOperario(id, dto);
 
     private async Task<IActionResult> GuardarOperario(int? id, OperarioUpsertDto dto)
     {
+        var actor = await HttpContext.RequestServices.GetRequiredService<CampoAccess>().FromPrincipal(User);
+        actor.DemandAdmin();
+        // Validar antes de guardar cuentas o asignaciones. Null conserva el valor anterior;
+        // una cadena vacia permite dejarlo sin celular y revoca cualquier vinculo previo.
+        if (!string.IsNullOrWhiteSpace(dto.Telefono))
+        {
+            try
+            {
+                if (!dto.Telefono.TrimStart().StartsWith('+')) throw new CampoException("Incluye el prefijo internacional, por ejemplo +591.");
+                dto.Telefono = CampoValidation.NormalizePhone(dto.Telefono);
+            }
+            catch (CampoException ex) { return BadRequest(new { campo = "telefono", mensaje = ex.Message }); }
+        }
+        await using var tx = await _context.Database.BeginTransactionAsync();
         if (string.IsNullOrWhiteSpace(dto.Nombre) || string.IsNullOrWhiteSpace(dto.Ci) || string.IsNullOrWhiteSpace(dto.Cargo))
             return BadRequest(new { mensaje = "Nombre, CI y cargo del operario son obligatorios." });
         var existing = id.HasValue
             ? await _context.Operarios.Include(o => o.Usuario).FirstOrDefaultAsync(o => o.Id == id)
             : new Operario();
         if (existing == null) return NotFound(new { mensaje = "El operario no existe." });
+        var cargoKey = VitiSense.Api.SantaAna.SantaAnaController.Clave(dto.Cargo);
+        var cargo = await _context.Cargos.FirstOrDefaultAsync(c => c.Clave == cargoKey && c.Activo);
+        if (cargo == null && existing.Cargo != dto.Cargo) return BadRequest(new { mensaje = "Elige un cargo activo del catalogo." });
         var ci = dto.Ci.Trim().ToUpperInvariant();
         if (await _context.Operarios.AnyAsync(o => o.Ci.ToUpper() == ci && o.Id != (id ?? 0)))
             return Conflict(new { mensaje = "Ya existe un operario con ese CI." });
@@ -167,6 +185,9 @@ public class OperariosController : ControllerBase
             return BadRequest(new { mensaje = "La finca seleccionada no existe." });
         if (dto.ParcelaId.HasValue && !await _context.Parcelas.AnyAsync(p => p.Id == dto.ParcelaId && p.FincaId == dto.FincaId))
             return BadRequest(new { mensaje = "La parcela debe pertenecer a la finca seleccionada." });
+        var parcelaIds = dto.ParcelaIds?.Distinct().ToArray();
+        if (parcelaIds != null && (parcelaIds.Length is < 1 or > 200 || await _context.Parcelas.CountAsync(p => parcelaIds.Contains(p.Id) && p.FincaId == dto.FincaId) != parcelaIds.Length))
+            return BadRequest(new { mensaje = "Asigna parcelas de la misma finca." });
         if ((dto.CrearCuenta || existing.UsuarioId.HasValue) && !dto.FincaId.HasValue)
             return BadRequest(new { mensaje = "Una cuenta de campo necesita una finca asignada." });
         if (!dto.CrearCuenta && existing.Usuario == null && (!string.IsNullOrWhiteSpace(dto.Email) || !string.IsNullOrEmpty(dto.Password)))
@@ -189,7 +210,12 @@ public class OperariosController : ControllerBase
         }
         existing.Nombre = dto.Nombre.Trim();
         existing.Ci = ci;
-        existing.Cargo = dto.Cargo.Trim();
+        existing.Cargo = cargo?.Nombre ?? dto.Cargo.Trim();
+        if (id.HasValue && (existing.FincaId != dto.FincaId || existing.ParcelaId != dto.ParcelaId))
+        {
+            await _context.OperarioParcelas.Where(x => x.OperarioId == id).ExecuteDeleteAsync();
+            HttpContext.RequestServices.GetRequiredService<CampoAccess>().Audit(actor, "AsignacionCambiada", $"Operario {id}: finca {dto.FincaId}, parcela {dto.ParcelaId}", id);
+        }
         existing.FincaId = dto.FincaId;
         existing.ParcelaId = dto.ParcelaId;
         if (!id.HasValue) _context.Operarios.Add(existing);
@@ -197,6 +223,35 @@ public class OperariosController : ControllerBase
         {
             // EF guarda la cuenta y el operario en una sola transaccion; nunca queda una cuenta huerfana.
             await _context.SaveChangesAsync();
+            if (parcelaIds != null) {
+                await _context.OperarioParcelas.Where(x => x.OperarioId == existing.Id).ExecuteDeleteAsync();
+                _context.OperarioParcelas.AddRange(parcelaIds.Select(p => new OperarioParcela { OperarioId = existing.Id, ParcelaId = p }));
+                HttpContext.RequestServices.GetRequiredService<CampoAccess>().Audit(actor,"AsignacionCambiada",$"Operario {existing.Id}: parcelas {string.Join(',',parcelaIds)}",existing.Id);
+            }
+            if (dto.Telefono != null)
+            {
+                var links = HttpContext.RequestServices.GetRequiredService<LinkService>();
+                if (string.IsNullOrWhiteSpace(dto.Telefono))
+                {
+                    await HttpContext.RequestServices.GetRequiredService<CampoAccess>().LockOperario(existing.Id);
+                    if (existing.Telefono != null)
+                    {
+                        await links.Revoke(existing.Id);
+                        existing.Telefono = null;
+                        existing.TelefonoActualizadoPor = actor.UsuarioId;
+                        existing.TelefonoActualizadoUtc = DateTime.UtcNow;
+                        HttpContext.RequestServices.GetRequiredService<CampoAccess>().Audit(actor, "TelefonoCambiado", "Celular eliminado; requiere nueva activacion", existing.Id);
+                    }
+                }
+                else
+                {
+                    try { await links.SetPhone(actor, existing.Id, dto.Telefono); }
+                    catch (CampoException ex) { return StatusCode(ex.Status, new { campo = "telefono", mensaje = ex.Message }); }
+                }
+            }
+            HttpContext.RequestServices.GetRequiredService<CampoAccess>().Audit(actor, "OperarioGuardado", $"Operario {existing.Id}; cargo laboral sin cambio de rol", existing.Id);
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -227,7 +282,8 @@ public class OperariosController : ControllerBase
             var usuario = await _context.Usuarios.FindAsync(existing.UsuarioId.Value);
             if (usuario != null) usuario.Activo = false;
         }
-        _context.Operarios.Remove(existing);
+        existing.Activo = false;
+        await HttpContext.RequestServices.GetRequiredService<LinkService>().Revoke(existing.Id);
         await _context.SaveChangesAsync();
         return Ok(new { mensaje = $"Operario {existing.Nombre} eliminado." });
     }
@@ -235,6 +291,8 @@ public class OperariosController : ControllerBase
 
 public class OperarioUpsertDto
 {
+    public string? Telefono { get; set; }
+    public int[]? ParcelaIds { get; set; }
     [Required, StringLength(200)] public string Nombre { get; set; } = string.Empty;
     [Required, StringLength(50)] public string Ci { get; set; } = string.Empty;
     [Required, StringLength(100)] public string Cargo { get; set; } = string.Empty;
