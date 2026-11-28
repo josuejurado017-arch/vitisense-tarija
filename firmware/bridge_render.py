@@ -24,8 +24,10 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import requests
@@ -35,6 +37,7 @@ DESTINO_POR_DEFECTO = "https://vitisense-api.onrender.com/api/telemetria/nodo-li
 CAMPOS = ("nodo_id", "finca", "temperatura_aire", "humedad_aire", "humedad_suelo", "suelo_raw", "fecha_hora")
 # Nombre en el historial local del nodo -> nombre oficial del endpoint
 ALIAS = {"nodo": "nodo_id", "temp_aire": "temperatura_aire", "hum_aire": "humedad_aire", "suelo_pct": "humedad_suelo"}
+MAX_PENDIENTES_POR_NODO = 5  # ante atraso se envian solo las mas recientes (las que usa el promedio movil)
 CLAVES_LISTA = ("historial", "datos", "data", "lecturas", "items", "resultados", "results")
 
 
@@ -99,44 +102,68 @@ def main():
     log(f"Destino: {args.destino}")
     log(f"Clave X-Gateway-ApiKey: {'configurada' if clave else 'no configurada'}")
 
-    sesion = requests.Session()
+    sesion_origen = requests.Session()
+    sesiones = {}                        # una sesion HTTP por nodo (cada nodo envia en su propio hilo)
     ultima_por_nodo = {}                 # nodo -> fecha_hora mas reciente enviada
     enviadas = deque(maxlen=2000)        # claves (nodo, fecha_hora) ya procesadas
     enviadas_set = set()
+    candado = threading.Lock()
+    pool = ThreadPoolExecutor(max_workers=8)
 
     def marcar(clave):
-        if len(enviadas) == enviadas.maxlen:
-            enviadas_set.discard(enviadas[0])
-        enviadas.append(clave)
-        enviadas_set.add(clave)
+        with candado:
+            if len(enviadas) == enviadas.maxlen:
+                enviadas_set.discard(enviadas[0])
+            enviadas.append(clave)
+            enviadas_set.add(clave)
+            ultima_por_nodo[clave[0]] = max(clave[1], ultima_por_nodo.get(clave[0], ""))
+
+    def enviar_nodo(nodo, cola):
+        """Envia en orden cronologico las lecturas de un nodo; se detiene ante 5xx para reintentar."""
+        sesion = sesiones.setdefault(nodo, requests.Session())
+        for clave, payload in cola:
+            try:
+                # Timeout amplio: el plan gratuito de Render puede tardar ~1 min en despertar
+                resp = sesion.post(args.destino, json=payload, headers=cabeceras, timeout=90)
+            except requests.exceptions.RequestException as error:
+                log(f"Error de red enviando {nodo}: {error.__class__.__name__}: {error}")
+                return
+            log(f"POST {clave[0]} {clave[1]} -> HTTP {resp.status_code} | {resumir_respuesta(resp)}")
+            if resp.status_code >= 500 or resp.status_code in (408, 429):
+                return  # se reintenta en el siguiente ciclo, sin perder el orden
+            # 2xx y 4xx definitivos (datos o clave invalidos) no se reintentan
+            marcar(clave)
 
     while True:
         inicio = time.monotonic()
         try:
-            r = sesion.get(args.origen, timeout=5)
+            r = sesion_origen.get(args.origen, timeout=5)
             r.raise_for_status()
             lecturas = extraer_lecturas(r.json())
             if not lecturas:
                 log("Origen sin lecturas con fecha_hora; reintentando.")
-            pendientes = []
-            for lectura in lecturas:
-                payload = construir_payload(lectura, args.nodo, args.finca)
-                clave = (str(payload["nodo_id"]), str(payload["fecha_hora"]))
-                if clave in enviadas_set or clave[1] < ultima_por_nodo.get(clave[0], ""):
-                    continue
-                pendientes.append((clave, payload))
-            # Orden cronologico para que el promedio movil del servidor use la secuencia real
-            for clave, payload in sorted(pendientes, key=lambda x: x[0][1]):
-                # Timeout amplio: el plan gratuito de Render puede tardar ~1 min en despertar
-                resp = sesion.post(args.destino, json=payload, headers=cabeceras, timeout=90)
-                log(f"POST {clave[0]} {clave[1]} -> HTTP {resp.status_code} | {resumir_respuesta(resp)}")
-                if resp.status_code >= 500 or resp.status_code in (408, 429):
-                    break  # se reintenta en el siguiente ciclo, sin perder el orden
-                # 2xx y 4xx definitivos (datos o clave invalidos) no se reintentan
-                marcar(clave)
-                ultima_por_nodo[clave[0]] = max(clave[1], ultima_por_nodo.get(clave[0], ""))
+            por_nodo = {}
+            with candado:
+                for lectura in lecturas:
+                    payload = construir_payload(lectura, args.nodo, args.finca)
+                    clave = (str(payload["nodo_id"]), str(payload["fecha_hora"]))
+                    if clave in enviadas_set or clave[1] < ultima_por_nodo.get(clave[0], ""):
+                        continue
+                    por_nodo.setdefault(clave[0], []).append((clave, payload))
+            tareas = []
+            for nodo, cola in por_nodo.items():
+                cola.sort(key=lambda x: x[0][1])  # orden cronologico para el promedio movil del servidor
+                if len(cola) > MAX_PENDIENTES_POR_NODO:
+                    omitidas = cola[:-MAX_PENDIENTES_POR_NODO]
+                    log(f"{nodo}: atraso de {len(cola)} lecturas, se envian las {MAX_PENDIENTES_POR_NODO} mas recientes")
+                    for clave, _ in omitidas:
+                        marcar(clave)
+                    cola = cola[-MAX_PENDIENTES_POR_NODO:]
+                tareas.append(pool.submit(enviar_nodo, nodo, cola))
+            for t in tareas:
+                t.result()
         except requests.exceptions.RequestException as error:
-            log(f"Error de red: {error.__class__.__name__}: {error}")
+            log(f"Error de red leyendo el origen: {error.__class__.__name__}: {error}")
         except ValueError as error:
             log(f"Respuesta del origen no es JSON valido: {error}")
 
