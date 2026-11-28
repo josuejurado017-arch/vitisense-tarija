@@ -1,121 +1,203 @@
 # VitiSense Tarija
 
-**Plataforma de Monitoreo de Precision en Vinedos, Alerta Temprana Perimetral (ESP32 / ESP-NOW) e Inteligencia Artificial Agronomica para el Valle Central de Tarija (Tolomosa y Uriondo, Bolivia).**
+**Historial productivo del lote desde el vinedo: IoT de campo + Dashboard Ejecutivo + Gemelo Digital 3D + Copiloto Agronomico Local (USD 0.00) para Bodegas Kohlberg, Tarija, Bolivia.**
+
+Hackathon Regional 2026 · Macro **M1** · Problematica **P2 — Historial productivo del lote desde el vinedo**.
+
+- **Produccion:** `https://vitisense-api.onrender.com` (API + aplicacion web en un solo servicio)
+- **Swagger:** `https://vitisense-api.onrender.com/swagger`
 
 ---
 
-## 1. Problema y Contexto Regional (Tarija: Viticultura y Agroturismo)
+## 1. Problematica P2 y Contexto (Bodegas Kohlberg, Tarija)
 
-Los vinedos del Valle Central de Tarija enfrentan tres dolores operativos criticos:
-1. **Estres hidrico y riego ineficiente por calendario:** Regar a ciegas desperdicia agua y combustible de bombeo, y el sobre-riego previo a vendimia diluye los grados Brix de variedades de altura (Syrah, Tannat, Moscatel de Alejandria).
-2. **Amenaza de incendios perimetrales:** Quemas agricolas cercanas al perimetro de las fincas pueden propagarse sin aviso temprano en zonas rurales sin cobertura celular estable.
-3. **Desconexion entre sensores, decisiones agronomicas y almacen:** El control de insumos (fertilizantes, fitosanitarios, repuestos), costos en Bolivianos (Bs.) y labores de operarios suele llevarse en cuadernos aislados sin trazabilidad.
+Bodegas Kohlberg opera tres fincas en el Valle Central de Tarija: **Finca Santa Ana**, **Finca La Cabana** y **Finca El Monte**. Hoy el manejo del vinedo es empirico:
+
+1. **Sin microclima por parcela.** Las decisiones de riego y de aplicacion fitosanitaria se toman por calendario o por observacion visual, sin datos de humedad de suelo, temperatura ni humedad relativa de cada cuartel.
+2. **Mildiu: el mayor costo fitosanitario.** Las enfermedades fungicas, con el *Mildiu* (*Plasmopara viticola*) a la cabeza y la *Lobesia botrana* como plaga asociada, concentran cerca del **80% del gasto fitosanitario** del viticultor. Sin alerta temprana se aplica de mas (costo) o tarde (perdida de cosecha).
+3. **El lote pierde su historia.** No hay forma de trazar un lote de vendimia hasta su origen: que cuartel, que microclima tuvo, que labores e insumos recibio y como evoluciono su °Brix hasta la cosecha.
+
+**VitiSense responde a P2** registrando, desde el vinedo, el historial completo de cada lote: lecturas de sensores por cuartel, riesgo fungico calculado, recomendaciones aprobadas con firma, ordenes de trabajo ejecutadas, insumos descontados del almacen y evolucion de °Brix hasta `ListoCosecha`.
 
 ---
 
-## 2. Arquitectura Tecnica
+## 2. Que Ve el Usuario
+
+### Dashboard Ejecutivo (vista por defecto)
+- **KPIs superiores:** humedad de suelo promedio, riesgo fungico de Mildiu, ordenes activas y nodos ESP-NOW activos / stock critico.
+- **RESUMEN P2:** estado hidrico por cuartel y tabla de **trazabilidad lote -> cuartel -> humedad -> riesgo fungico -> labores -> °Brix**.
+- **Modulos operativos:** Ordenes (ejecucion en 2 toques), Red ESP-NOW, Analitica IA, Labores, Inventario, Lotes Brix, Impacto / ROI y Hardware / IPs, segun el rol.
+- **Columna lateral:** acceso al Gemelo 3D, alertas recientes y estado del Gateway de la finca.
+
+### Gemelo Digital 3D (boton VER GEMELO 3D)
+- Poligono real de cada finca, espalderas, cauce y torre Gateway (Three.js).
+- Malla de calor IDW en tres capas: **Humedad**, **Temp. Suelo** y **Riesgo MQ-2**, calculada solo con nodos operativos.
+- Tarjeta de telemetria por nodo y por cuartel; panel de simulacion MQ-2 de la finca activa (rol Soporte).
+- Los nodos en mantenimiento se dibujan en gris, sin enlace y sin aportar datos al mapa ni a la IA.
+
+### Copiloto Agronomico Local (USD 0.00)
+Motor `VitiSense-Predict-v2.2` (`Services/IaAgronomicaService.cs`), ejecutado 100% en el servidor sobre PostgreSQL, sin llamadas a APIs externas de LLM (costo en tokens: USD 0.00):
+- Regresion OLS sobre 18 ventanas, VPD (Tetens) y ETc fenologico para proyectar humedad a 24 h y 48 h.
+- Riego Deficitario Controlado en `ListoCosecha` y posposicion de riego por lluvia (`LluviaMm > 2.0`).
+- **Indice de riesgo de Mildiu / Lobesia** por cuartel y filtro Z-Score contra sensores anomalos.
+- Recomendaciones con **aprobacion humana obligatoria** (firma `ENOL-TJ-402`) que generan ordenes de trabajo auditadas.
+- Benchmark en vivo contra el metodo de umbral estatico sin IA.
+
+---
+
+## 3. Arquitectura
 
 ```
-[Nodos ESP32 Campo V-01..V-12] --(ESP-NOW Cascada TDMA 12B)--> [Gateway GW-01 + Buffer SD]
-                                                                          |
-                                                   HTTP POST (Live / Offline Batch + X-Gateway-ApiKey)
-                                                                          v
-                                                   [Backend Monolitico .NET 8 + EF Core]
-                                                   - PostgreSQL / Supabase (fallback local)
-                                                   - Motor IA Agronomica Local (Edge, USD 0 tokens)
-                                                   - JWT + RBAC (4 Roles) + Auditoria
-                                                   - Static Host: /public (Angular 22 + Three.js 3D)
+[Nodo V-01] --\                                    (red local de la finca)
+[Nodo V-02] ---+--> [ESP32 madre GW-01] --HTTP--> [firmware/bridge_render.py]
+[V-03, V-04: mantenimiento]                                   |
+                                                HTTPS POST /api/telemetria/nodo-live
+                                                (X-Gateway-ApiKey opcional)
+                                                              v
+                       [Render: monolito .NET 8 en Docker, puerto 10000]
+                       - API REST + Swagger + Angular 22 / Three.js en /public
+                       - Copiloto Agronomico Local (VitiSense-Predict-v2.2)
+                       - JWT HMAC-SHA256 + BCrypt, RBAC de 3 roles
+                                                              |
+                                                              v
+                       [Supabase PostgreSQL, Session pooler, rol dedicado vitisense_app]
 ```
 
-### Stack Tecnologico
 - **Backend:** .NET 8 Web API, Entity Framework Core (Npgsql), PostgreSQL / Supabase, JWT Bearer + BCrypt.
-- **Frontend:** Angular Standalone Components (Signals / Zoneless), Three.js (gemelo digital 3D con malla de calor IDW), i18n nativo ES/EN, diseno industrial responsivo con *bottom sheets* moviles.
-- **Hardware IoT:** ESP32 con sensores DS18B20 (temperatura radicular), sensor capacitivo ADC1 (humedad de suelo), MQ-2 perimetral (humo/gas), baterias Litio 18650 + panel solar 5V y Gateway ESP32-S3 con almacenamiento MicroSD para buffer offline.
+- **Frontend:** Angular 22 Standalone (Signals / Zoneless), Three.js, i18n ES / EN, diseno responsivo con vistas moviles.
+- **Hardware:** ESP32 con sensores de humedad de suelo capacitiva, temperatura y humedad del aire; ESP32 madre como Gateway de la finca.
+
+### Despliegue de Finca Santa Ana para la demo
+| Dispositivo | Posicion | Cuartel | Estado |
+| :--- | :--- | :--- | :--- |
+| `GW-01` (ESP32 madre) | Centro de la parcela | Central | Recibe a los nodos en estrella |
+| `V-01` | Noroeste | Norte | Funcional |
+| `V-02` | Sureste | Quebrada | Funcional |
+| `V-03` | Noreste | Norte | Mantenimiento |
+| `V-04` | Suroeste | Quebrada | Mantenimiento |
 
 ---
 
-## 3. Ejecucion Rapida (Despliegue Monolitico en 1 Comando)
+## 4. Enlace Directo de Hardware a Produccion
 
-El frontend Angular se compila directamente dentro de `backend/VitiSense.Api/public`, por lo que basta levantar el backend para servir toda la aplicacion:
+### Endpoint `POST /api/telemetria/nodo-live`
+Recibe una lectura de un nodo fisico. Es idempotente por `(nodo, fecha_hora)`: un reenvio no duplica datos.
 
-En Windows, para el entorno local ya preparado, ejecutar desde la raiz del proyecto:
+```json
+{
+  "nodo_id": "V-01",
+  "finca": "Santa Ana",
+  "temperatura_aire": 22.5,
+  "humedad_aire": 68,
+  "humedad_suelo": 41.2,
+  "suelo_raw": 2050,
+  "fecha_hora": "2026-11-28 13:05:00"
+}
+```
+
+- `nodo_id` acepta `"V-01"`, `"v01"` o `1` (se normaliza a `V-01`). El nodo debe existir en HARDWARE / IPS.
+- `fecha_hora` sin zona horaria se interpreta como hora de Bolivia (UTC-4).
+- Guarda la humedad cruda y la **suavizada con promedio movil de las ultimas 5 lecturas**; la suavizada alimenta el mapa 3D y el Copiloto.
+- Evalua el **riesgo de Mildiu** con la misma formula del Copiloto y genera la alerta `RiesgoMildiu` (>= 75%, una por hora y nodo) y `EstresHidricoSevero` (< 25%).
+- Respuesta `201` con humedad cruda y suavizada, riesgo y nivel de Mildiu y alertas disparadas. `?lang=en` responde en ingles.
+- Si existe la variable de entorno `GATEWAY_API_KEY` en el servidor, exige el header `X-Gateway-ApiKey` con ese valor (`401` si falta o no coincide). Sin la variable, el endpoint es abierto.
+
+### Puente `firmware/bridge_render.py`
+Lee el historial local del nodo cada 3 segundos y reenvia la lectura a produccion cada vez que cambia `fecha_hora`, mostrando el estado HTTP en consola.
+
+```powershell
+pip install requests
+python firmware\bridge_render.py
+# Opcional: otra fuente, intervalo o clave
+$env:GATEWAY_API_KEY = "<clave>"
+python firmware\bridge_render.py --origen "http://172.16.3.77:8000/api/historial?n=1" --intervalo 3
+```
+
+Reintenta automaticamente ante errores de red o `5xx`, y espera hasta 90 s por respuesta porque el plan gratuito de Render puede tardar en despertar.
+
+### Endpoints del Gateway ESP-NOW
+- `POST /api/gateway/ingesta-paquete`: tramas agregadas por slot ESP-NOW.
+- `POST /api/gateway/alerta-flooding`: alertas MQ-2 fuera de ciclo con deduplicacion por `MensajeIdUnico`.
+- `POST /api/gateway/ingesta-lote-offline`: sincronizacion del buffer SD tras cortes de conectividad rural.
+
+---
+
+## 5. Ejecucion Local
+
+El frontend se compila dentro de `backend/VitiSense.Api/public`, por lo que basta levantar el backend.
+
+En Windows, con el entorno local ya preparado, desde la raiz del proyecto:
 
 ```powershell
 .\iniciar.cmd
 ```
 
-Este comando encuentra el SDK instalado localmente, comprueba la instancia PostgreSQL aislada si esta configurada, compila el backend y lo deja en segundo plano en `http://localhost:5000`. Si el sistema ya esta iniciado, reutiliza esa instancia sin duplicarla. Abre el navegador y guarda registros en `%LOCALAPPDATA%\VitiSenseTarija\logs`. No requiere modificar el PATH ni mantener la terminal abierta. Para omitir el navegador: `.\iniciar.cmd -NoBrowser`.
+Este comando encuentra el SDK instalado localmente, comprueba la instancia PostgreSQL aislada si esta configurada, compila el backend y lo deja en segundo plano en `http://localhost:5000`. Si el sistema ya esta iniciado, reutiliza esa instancia. Guarda registros en `%LOCALAPPDATA%\VitiSenseTarija\logs`. Para omitir el navegador: `.\iniciar.cmd -NoBrowser`.
 
-Alternativa manual (requiere SDK de .NET 8 accesible mediante `dotnet`):
+Alternativa manual (SDK de .NET 8):
 
 ```powershell
-# 1. (Opcional) Recompilar frontend si se edito frontend/src
+# 1. Recompilar el frontend si se edito frontend/src
 npm run build --prefix frontend
 
-# 2. Levantar el sistema completo (API + Frontend 3D + Swagger)
+# 2. Levantar API + frontend 3D + Swagger
 dotnet run --project backend\VitiSense.Api --urls "http://localhost:5000"
 ```
 
-- **Aplicacion Web 3D y Movil:** `http://localhost:5000`
-- **Documentacion OpenAPI / Swagger:** `http://localhost:5000/swagger`
-- **Base de Datos:** Conecta automaticamente a Supabase si la variable de entorno `SUPABASE_DB_PASSWORD` esta configurada; en ausencia de conexion o clave, utiliza la base PostgreSQL local (`vitisense_db`) con sembrado automatico de datos realistas.
+### Variables de entorno
+| Variable | Uso |
+| :--- | :--- |
+| `DATABASE_URL` | Cadena `postgresql://...` (Supabase Session pooler o PostgreSQL de Render). Prioritaria. |
+| `SUPABASE_CONNECTION_STRING` / `SUPABASE_DB_PASSWORD` | Alternativas de conexion a Supabase. |
+| `DB_MAX_POOL_SIZE` | Tope del pool Npgsql en el pooler de Supabase (por defecto 10; el Session pooler admite 15 clientes). |
+| `GATEWAY_API_KEY` | Activa la validacion de `X-Gateway-ApiKey` en `/api/telemetria/nodo-live`. |
+| `TELEMETRIA_UTC_OFFSET_HORAS` | Zona horaria de `fecha_hora` sin offset (por defecto `-4`). |
+
+Sin conexion configurada, el backend usa PostgreSQL local (`vitisense_db`, creada automaticamente) con datos de demo. En Supabase crea las tablas y migraciones aditivas al arrancar.
+
+### Despliegue en Render
+El `Dockerfile` de la raiz publica `backend/VitiSense.Api` en el puerto `10000` e incluye el frontend ya compilado en `public/`. Antes de cada despliegue con cambios de interfaz, ejecutar `npm run build` en `frontend/` y commitear `backend/VitiSense.Api/public`.
 
 ---
 
-## 4. Modelo Comercial B2B (3 Roles RBAC) y Credenciales de Evaluacion
+## 6. Roles RBAC y Credenciales de Evaluacion
+
+Todas las cuentas usan la clave `Tarija2026!` y tienen acceso rapido de 1 clic en la pantalla de inicio.
+
+| Rol | Email | Responsable / Matricula | Alcance |
+| :--- | :--- | :--- | :--- |
+| `OperarioCampo` | `campo@vitisense.bo` | Ramiro Farfan (Finca Santa Ana) | Dashboard, mapa 3D y ordenes de trabajo en 2 toques. Sin costos en Bs., IPs ni ApiKeys. |
+| `AdminEnologoBodega` | `bodega@vitisense.bo` | Ing. Marcelo Barrenechea (`ENOL-TJ-402`) | Bodegas Kohlberg: aprobacion IA con firma, inventario y costos en Bs., lotes Brix, alertas y tickets a soporte. Sin IPs ni ApiKeys. |
+| `SoporteIoTVitiSense` | `soporte@vitisense.bo` | Edgar, Cesar y Alejandro (`VS-SUP-2026`) | Proveedor tecnologico: Gateways, IPs, ApiKeys, CRUD de nodos, simulacion y resolucion de tickets. |
 
 ### Gestion de personal y parcelas (Administrador / Soporte)
-
 Desde **LABORES**:
 
 - **+ NUEVO OPERARIO**: registra nombre, CI unico y cargo. Selecciona una finca y, opcionalmente, una parcela concreta (sin seleccion, cubre las parcelas de esa finca).
-- **Crear cuenta individual de acceso**: permite indicar correo unico y contrasena de al menos 10 caracteres. El rol siempre es `OperarioCampo`; este formulario nunca concede permisos de administrador. Se puede registrar personal sin cuenta desmarcando esa opcion.
-- **PERSONAL Y ASIGNACIONES → EDITAR / ASIGNAR**: asigna operarios existentes, crea su cuenta si aun no tienen y permite cambiar correo o contrasena. Una contrasena vacia conserva la anterior.
-- **+ NUEVA PARCELA**: incorpora un cuartel a la finca activa con nombre, variedad, hectareas y umbral de humedad (10–90%). **EDITAR PARCELA** permite redistribuir superficie. La suma no puede superar las hectareas de la finca; las fincas demo ya tienen toda su superficie repartida, por lo que primero debes reducir una parcela existente si quieres subdividirla.
-- **PARCELAS Y SUPERFICIE**, al inicio de LABORES y antes de la tabla de personal, muestra cada parcela con sus hectareas y el boton destacado **EDITAR SUPERFICIE**. Abre el mismo formulario de edicion para reducir hectareas y liberar superficie antes de crear otra parcela.
-- La escena 3D se actualiza al guardar. Una parcela sin sensores muestra **SIN TELEMETRIA** y no genera recomendaciones IA hasta recibir lecturas; crearla no instala ni simula hardware. Soporte debe asignarle nodos.
+- **Crear cuenta individual de acceso**: correo unico y contrasena de al menos 10 caracteres. El rol siempre es `OperarioCampo`; este formulario nunca concede permisos de administrador.
+- **PERSONAL Y ASIGNACIONES -> EDITAR / ASIGNAR**: asigna operarios existentes, crea su cuenta si aun no tienen y permite cambiar correo o contrasena. Una contrasena vacia conserva la anterior.
+- **+ NUEVA PARCELA** y **EDITAR SUPERFICIE**: incorporan o redistribuyen cuarteles (umbral de humedad 10–90%). La suma de superficies no puede superar las hectareas de la finca.
+- Una parcela sin sensores muestra **SIN TELEMETRIA** y no genera recomendaciones IA hasta recibir lecturas.
 
-Cada cuenta de campo accede solo a su finca, parcelas permitidas, ordenes asignadas y bitacora propia, con restricciones en servidor. El administrador mantiene el acceso general. La cuenta demo `campo@vitisense.bo` queda vinculada a Ramiro y Finca Santa Ana; el resto del personal anterior conserva sus registros y puede asignarse desde la tabla. Las nuevas cuentas y asignaciones sobreviven a los reinicios.
+Cada cuenta de campo accede solo a su finca, parcelas permitidas, ordenes asignadas y bitacora propia, con restricciones en servidor.
 
 ### Verificacion automatizada
-
-Desde la raiz, con SDK .NET 8 disponible:
-
 ```powershell
 dotnet run --project backend\VitiSense.Checks
 ```
 
-Verifica altas, duplicados, validaciones, permisos por usuario y persistencia tras reiniciar. Crea un esquema PostgreSQL temporal propio y lo elimina al terminar, sin modificar las tablas de la aplicacion. Usa la conexion local de `appsettings.Development.json`, o `VITISENSE_CHECK_CONNECTION` para proporcionar otra conexion de pruebas con permiso de crear esquemas. No apuntar a produccion.
-
-Todas las cuentas de prueba usan la clave `Tarija2026!` y disponen de acceso rapido de 1 clic en la pantalla de inicio:
-
-| Rol Comercial | Email | Responsable / Matricula | Alcance Funcional |
-| :--- | :--- | :--- | :--- |
-| `OperarioCampo` | `campo@vitisense.bo` | Ramiro Farfan | Trabajador de vinedo: mapa 3D solo lectura y Ordenes de Trabajo en 2 toques (sin costos ni hardware). |
-| `AdminEnologoBodega` | `bodega@vitisense.bo` | Ing. Marcelo Barrenechea (`ENOL-TJ-402`) | Cliente Bodega Tolomosa: aprobacion IA con firma, inventario/costos Bs., lotes Brix, alertas y reporte de fallas a soporte (IPs protegidas). |
-| `SoporteIoTVitiSense` | `soporte@vitisense.bo` | Edgar, Cesar y Alejandro (`VS-SUP-2026`) | Proveedor Tecnologico: acceso exclusivo a Gateways/IPs, ApiKeys, CRUD nodos ESP32, buffer SD offline, tramas hex 12B y resolucion de tickets. |
+Verifica altas, duplicados, validaciones, permisos por usuario y persistencia tras reiniciar, sobre un esquema PostgreSQL temporal que se elimina al terminar. Usa la conexion local de `appsettings.Development.json` o `VITISENSE_CHECK_CONNECTION`. **No apuntar a produccion.**
 
 ---
 
-## 5. Integracion con Hardware Real ESP32 (Plug & Play)
+## 7. Cobertura de la Rubrica Hackathon Regional 2026
 
-Desde la pestana **HARDWARE / IPS** el administrador puede editar la IP local (`192.168.1.50`), puerto HTTP, modo de comunicacion (`PushDesdeGateway` o `PollingHaciaIp`), rotar la `X-Gateway-ApiKey` y copiar el snippet C++ autogenerado para el microcontrolador.
-
-### Endpoints de Hardware (Sin expiracion de sesion JWT humana)
-- `POST /api/gateway/ingesta-paquete`: Recepcion en vivo de tramas agregadas por slot ESP-NOW.
-- `POST /api/gateway/alerta-flooding`: Recepcion prioritaria fuera de ciclo de alertas MQ-2 con deduplicacion O(1) por `MensajeIdUnico`.
-- `POST /api/gateway/ingesta-lote-offline`: Sincronizacion por lotes desde la memoria flash/SD del Gateway tras cortes de conectividad rural, ordenando registros por timestamp original de captura.
-
----
-
-## 6. Cobertura de la Rubrica Hackathon Regional 2026
-
-| Criterio | Puntos | Evidencia en VitiSense Tarija |
+| Criterio | Puntos | Evidencia |
 | :--- | :---: | :--- |
-| **A. Prototipo Funcional e Ingenieria** | 25 | Monolito .NET 8 + PostgreSQL + Gemelo 3D Three.js + flujo completo de inicio a fin (Hardware -> IA -> Firma Enologo -> Ejecucion Operario en 2 toques -> Actualizacion 3D). |
-| **B. IA: Pertinencia, Implementacion y Evidencia** | 25 | `IaAgronomicaService.cs` (Regresion OLS + VPD/ETc + RDI Fenologico + Riesgo Fungico + Z-Score) con **Benchmark en vivo** sobre series reales (Umbral Estatico sin IA vs. VitiSense IA) y matriz explicita de modulos con/sin IA. |
-| **C. Problema, Impacto y Validacion** | 20 | Enfocado en Tarija (Tolomosa, Uriondo, Lazaretto) con pestana **Impacto / ROI** y calculadora interactiva de ahorro de agua ($m^3$), costos (Bs.) y cultivo protegido. |
-| **D. Demo en Vivo y Defensa Tecnica** | 10 | Demo fluida en desktop (`1440x900`) y movil (`390x844`) con 0 errores de consola y Quick-Login por rol. |
-| **E. Uso Responsable de Datos e IA** | 10 | Filtro Z-Score anti-anomalias, sin PII en modelos, **Human-in-the-Loop obligatorio** con matricula profesional (`ENOL-TJ-402`) y `DECLARACION_IA.md`. |
-| **F. Viabilidad y Sostenibilidad** | 10 | Hardware de bajo costo (USD 26/nodo ESP32), IA Edge local (USD 0 en tokens), mantenimiento documentado y operacion escalable de 1 a N usuarios. |
-| **Bonus Extra** | +5 | Operacion Offline / Buffer SD (`/api/gateway/ingesta-lote-offline`) + IA Edge local + **Soporte Bilingue completo ES / EN** en tiempo real. |
+| **A. Prototipo Funcional e Ingenieria** | 25 | Monolito .NET 8 + Supabase + Gemelo 3D, desplegado en Render. Flujo completo: nodo fisico -> puente -> Copiloto -> firma del enologo -> orden ejecutada en 2 toques -> actualizacion del 3D. |
+| **B. IA: Pertinencia, Implementacion y Evidencia** | 25 | Copiloto Agronomico Local (OLS + VPD/ETc + RDI + riesgo Mildiu/Lobesia + Z-Score) con benchmark en vivo contra umbral estatico y matriz explicita de modulos con y sin IA. |
+| **C. Problema, Impacto y Validacion** | 20 | P2 sobre Bodegas Kohlberg: trazabilidad lote a vendimia y control de Mildiu (~80% del gasto fitosanitario), con calculadora de Impacto / ROI. |
+| **D. Demo en Vivo y Defensa Tecnica** | 10 | Dashboard Ejecutivo + Gemelo 3D en escritorio y movil, quick-login por rol y hardware real enviando a produccion. |
+| **E. Uso Responsable de Datos e IA** | 10 | Aprobacion humana obligatoria con matricula, filtro Z-Score, sin PII en el modelo y `DECLARACION_IA.md`. |
+| **F. Viabilidad y Sostenibilidad** | 10 | Hardware ESP32 de bajo costo, IA local con USD 0.00 en tokens y despliegue en planes gratuitos (Render + Supabase). |
+| **Bonus** | +5 | Buffer offline SD, enlace live idempotente con clave opcional e interfaz bilingue ES / EN. |
