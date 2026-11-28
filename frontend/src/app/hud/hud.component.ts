@@ -6,16 +6,18 @@ import { AuthService } from '../core/auth.service';
 import { I18nService } from '../core/i18n.service';
 import { LEYENDAS, riesgoBotrytisPct, riesgoMildiuPct, riesgoOidioPct } from '../core/layout';
 import {
-  CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo, Insumo,
-  LaborCreate, Lote, Nodo, NodoUpsert, Operario, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista, nodoOperativo
+  CampoEstado, CampoEnlaces, CampoMapa, CampoOperario, CampoResumen, CapaCalor, EstadoNodo, GatewayDiagnostico,
+  GatewayDispositivo, Insumo, InvitacionTelegram, LaborCreate, Lote, Nodo, NodoUpsert, Operario, OrdenTrabajo,
+  Parcela, PerfilTopografico, TicketSoporteHardware, Vista, nodoOperativo
 } from '../core/models';
 import { VitiStore } from '../core/store';
+import { SantaAnaComponent } from '../santa-ana/santa-ana.component';
 import { codificarTrama } from '../core/trama';
 
 @Component({
   selector: 'app-hud',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SantaAnaComponent],
   templateUrl: './hud.component.html',
   styleUrls: ['./hud.component.css']
 })
@@ -498,6 +500,13 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   // CRUD Operarios de Campo
   readonly mostrarModalOperario = signal(false);
   nuevoOperarioNombre = '';
+  nuevoOperarioTelefono = '';
+  errorTelefonoOperario = '';
+  get telefonoOperarioNormalizado(): string { return this.nuevoOperarioTelefono.replace(/[\s-]/g, ''); }
+  get telefonoOperarioInvalido(): boolean {
+    const phone = this.telefonoOperarioNormalizado;
+    return !!phone && (!/^\+[1-9]\d{7,14}$/.test(phone) || (phone.startsWith('+591') && !/^\+591[67]\d{7}$/.test(phone)));
+  }
   nuevoOperarioCi = '';
   nuevoOperarioCargo = 'Regador';
   operarioEditandoId?: number;
@@ -520,6 +529,26 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   parcelaUmbral = 35;
   readonly superficieDisponible = computed(() => Math.max(0,
     (this.store.fincaActiva()?.superficieHa ?? 0) - this.store.parcelas().reduce((sum, p) => sum + p.hectareas, 0)));
+
+  // Gestion de campo y trazabilidad (admin/soporte) + vista movil del operario
+  readonly subtabCampo = signal<'equipo' | 'bitacora' | 'mapa'>('equipo');
+  readonly campoEstado = signal<CampoEstado | null>(null);
+  readonly campoOperarios = signal<CampoOperario[]>([]);
+  readonly campoResumen = signal<CampoResumen | null>(null);
+  readonly campoMapa = signal<CampoMapa | null>(null);
+  readonly campoEnlaces = signal<CampoEnlaces | null>(null);
+  readonly campoAuditoria = signal<{ accion: string; detalle: string; fechaUtc: string }[]>([]);
+  readonly campoNotificaciones = signal<{ estado: string; intentos?: number; creadaUtc?: string; enviadaUtc?: string; recibidaUtc?: string }[]>([]);
+  readonly campoInvitacion = signal<InvitacionTelegram | null>(null);
+  invitacionPara = '';
+  readonly cargandoCampo = signal(false);
+  telefonoOperario: Record<number, string> = {};
+  asignaciones: Record<number, number[]> = {};
+  archivoEvidencia: File | null = null;
+  evidenciaDestino: { incidenciaId?: number; trabajoId?: number; muestraId?: number } = {};
+  geoParcelaId: number | null = null;
+  geoJsonText = '';
+  geoFuente = '';
 
   operariosParaParcela(parcelaId: number): Operario[] {
     return this.store.operarios().filter(o => !o.parcelaId || o.parcelaId === Number(parcelaId));
@@ -582,7 +611,218 @@ export class HudComponent implements AfterViewInit, OnDestroy {
     if (this.store.vista() === 'ia' && !this.store.analisisIa()) {
       void this.store.refrescarIa();
     }
+    if (this.store.vista() === 'campo') void this.cargarCampo();
   }
+
+  async cargarCampo(mantenerInvitacion = false): Promise<void> {
+    if (!mantenerInvitacion) { this.campoInvitacion.set(null); this.invitacionPara = ''; }
+    this.cargandoCampo.set(true);
+    try {
+      const [estado, enlaces, resumen, mapa] = await Promise.all([
+        this.api.campoEstado().catch(() => null),
+        this.api.campoEnlaces().catch(() => null),
+        this.api.campoResumen().catch(() => null),
+        this.api.campoMapa().catch(() => null)
+      ]);
+      this.campoEstado.set(estado); this.campoEnlaces.set(enlaces);
+      this.campoResumen.set(resumen); this.campoMapa.set(mapa);
+      if (this.auth.canManageInsumos()) {
+        const [operarios, auditoria, notificaciones] = await Promise.all([
+          this.api.campoOperarios(),
+          this.api.campoAuditoria().catch(() => []),
+          this.api.campoNotificaciones().catch(() => [])
+        ]);
+        this.campoOperarios.set(operarios);
+        this.campoAuditoria.set(auditoria);
+        this.campoNotificaciones.set(notificaciones);
+        for (const o of operarios) {
+          this.telefonoOperario[o.id] = o.telefono ?? '';
+          this.asignaciones[o.id] = o.parcelaIds;
+        }
+      }
+    } catch {
+      this.store.toast('error', 'Campo', 'No se pudo cargar la informacion de campo. Reintenta.');
+    } finally { this.cargandoCampo.set(false); }
+  }
+
+  async verCampo(subtab: 'equipo' | 'bitacora' | 'mapa'): Promise<void> {
+    this.subtabCampo.set(subtab);
+    if (this.store.vista() !== 'campo') this.alternarVista('campo');
+    else await this.cargarCampo();
+  }
+
+  nombreParcela(id?: number | null): string {
+    return this.store.parcelas().find(p => p.id === Number(id))?.nombre ?? this.campoResumen()?.parcelas.find(p => p.id === Number(id))?.nombre ?? 'Sin parcela';
+  }
+
+  nombrePersona(id?: number | null): string {
+    return this.campoResumen()?.autores.find(a => a.id === Number(id))?.nombreCompleto ?? (id ? `ID ${id}` : 'Sin dato');
+  }
+
+  nombreInsumo(id?: number | null): string {
+    return this.campoResumen()?.insumos.find(i => i.id === Number(id))?.nombre ?? (id ? `Insumo ${id}` : 'Sin insumo');
+  }
+
+  campoAutorizaciones(): { accion: string; detalle: string; fechaUtc: string }[] {
+    return this.campoAuditoria().filter(a => a.accion === 'SolucionAutorizada');
+  }
+
+  async descargarAdjunto(id: string, nombre: string): Promise<void> {
+    try {
+      const blob = await this.api.campoDescargarAdjunto(id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = nombre; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) { this.store.toast('error', 'Adjunto', this.errorMsg(e)); }
+  }
+
+  async guardarGeografia(): Promise<void> {
+    if (!this.geoParcelaId || !this.geoJsonText.trim() || !this.geoFuente.trim()) {
+      this.store.toast('warn', 'Limites', 'Indica parcela, pega el GeoJSON real y escribe la fuente verificada.');
+      return;
+    }
+    try {
+      await this.api.campoGeografia(this.geoParcelaId, this.geoJsonText, this.geoFuente);
+      this.geoJsonText = ''; this.geoFuente = '';
+      this.store.toast('ok', 'Limites guardados', 'Solo se muestran coordenadas verificadas.');
+      await this.cargarCampo();
+    } catch (e) { this.store.toast('error', 'Limites', this.errorMsg(e)); }
+  }
+
+  editarOperarioCampo(o: CampoOperario): void {
+    this.abrirModalOperario({
+      id: o.id, nombre: o.nombre, ci: o.ci, cargo: o.cargo,
+      fincaId: o.fincaId ?? undefined, parcelaId: o.parcelaId ?? undefined,
+      usuarioId: o.usuarioId, email: o.cuenta ?? undefined, tieneCuenta: !!o.cuenta
+    });
+  }
+
+  async guardarTelefono(o: CampoOperario): Promise<void> {
+    const value = this.telefonoOperario[o.id] ?? '';
+    try {
+      await this.api.campoTelefono(o.id, value);
+      this.store.toast('ok', 'Celular guardado', 'Si el numero cambio, genera una nueva invitacion.');
+      await this.cargarCampo();
+    } catch (e) { this.store.toast('error', 'Celular', this.errorMsg(e)); }
+  }
+
+  async invitarTelegram(o: CampoOperario): Promise<void> {
+    try {
+      const result = await this.api.campoInvitacion(o.id);
+      this.campoInvitacion.set(result);
+      this.invitacionPara = o.nombre;
+      this.store.toast('ok', 'Invitacion lista', 'Entrega el enlace al operario. Caduca y solo sirve una vez.');
+      await this.cargarCampo(true);
+    } catch (e) { this.store.toast('error', 'Invitacion', this.errorMsg(e)); }
+  }
+
+  async revocarTelegram(o: CampoOperario): Promise<void> {
+    try { await this.api.campoRevocar(o.id); this.store.toast('ok', 'Vinculacion revocada', 'Se invalidaron invitaciones y avisos pendientes.'); await this.cargarCampo(); }
+    catch (e) { this.store.toast('error', 'Revocacion', this.errorMsg(e)); }
+  }
+
+  async activarOperario(o: CampoOperario, activo: boolean): Promise<void> {
+    try { await this.api.campoActivo(o.id, activo); this.store.toast('ok', 'Estado actualizado', activo ? 'Operario activo.' : 'Operario desactivado; Telegram tambien bloqueado.'); await this.cargarCampo(); }
+    catch (e) { this.store.toast('error', 'Estado', this.errorMsg(e)); }
+  }
+
+  async guardarAsignacion(o: CampoOperario): Promise<void> {
+    try {
+      await this.api.campoAsignacion(o.id, o.fincaId ?? this.store.fincaActivaId() ?? 0, this.asignaciones[o.id] ?? []);
+      this.store.toast('ok', 'Asignacion guardada', 'El cambio quedo registrado en la bitacora.');
+      await this.cargarCampo();
+    } catch (e) { this.store.toast('error', 'Asignacion', this.errorMsg(e)); }
+  }
+
+  alternarAsignacion(operarioId: number, parcelaId: number): void {
+    const selected = new Set(this.asignaciones[operarioId] ?? []);
+    if (selected.has(parcelaId)) selected.delete(parcelaId); else selected.add(parcelaId);
+    this.asignaciones[operarioId] = [...selected];
+    // Actualizacion local solo para el selector; el servidor es la fuente de verdad.
+    this.campoOperarios.update(list => list.map(o => o.id === operarioId ? { ...o, parcelaIds: [...selected] } : o));
+  }
+
+  async enviarPrueba(o: CampoOperario): Promise<void> {
+    try {
+      const r = await this.api.campoPrueba(o.id);
+      this.store.toast('ok', 'Prueba en cola', r.telegramActivo ? 'El receptor esta conectado; espera la confirmacion del operario.' : 'Receptor no confirmado. El aviso permanece pendiente; revisa el diagnostico.');
+      await this.cargarCampo();
+    } catch (e) { this.store.toast('error', 'Prueba', this.errorMsg(e)); }
+  }
+
+  onEvidencia(event: Event): void { this.archivoEvidencia = (event.target as HTMLInputElement).files?.[0] ?? null; }
+
+  async subirEvidencia(): Promise<void> {
+    if (!this.archivoEvidencia) { this.store.toast('warn', 'Archivo', 'Selecciona una foto o informe.'); return; }
+    try {
+      await this.api.campoSubirAdjunto(this.archivoEvidencia, this.evidenciaDestino);
+      this.archivoEvidencia = null;
+      this.store.toast('ok', 'Adjunto guardado', 'Quedo asociado al registro correcto.');
+      await this.cargarCampo();
+    } catch (e) { this.store.toast('error', 'Adjunto', this.errorMsg(e)); }
+  }
+
+  windowOpen(url: string): void {
+    if (/^https:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  private errorMsg(e: unknown): string {
+    const body = (e as { error?: { mensaje?: string } })?.error;
+    return body?.mensaje ?? 'No se pudo completar. Revisa los datos o consulta al encargado.';
+  }
+
+  /** Anillos GeoJSON reales (longitud, latitud); nunca se usan X/Z del 3D. */
+  private geoRings(geoJson?: string | null): number[][][] {
+    if (!geoJson) return [];
+    try {
+      const parsed = JSON.parse(geoJson);
+      const geometry = parsed?.type === 'Feature' ? parsed.geometry : parsed;
+      if (!geometry?.coordinates) return [];
+      return geometry.type === 'Polygon' ? geometry.coordinates : geometry.coordinates.flat();
+    } catch { return []; }
+  }
+
+  campoGeoBounds(): { minLon: number; maxLon: number; minLat: number; maxLat: number } | null {
+    const map = this.campoMapa();
+    if (!map) return null;
+    const points: number[][] = [];
+    for (const parcel of map.parcelas) {
+      for (const ring of this.geoRings(parcel.geoJson)) {
+        for (const p of ring) if (p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])) points.push(p);
+      }
+    }
+    for (const item of [...map.sensores, ...map.problemas, ...map.muestras]) {
+      if (Number.isFinite(item.longitud) && Number.isFinite(item.latitud)) points.push([item.longitud, item.latitud]);
+    }
+    if (!points.length) return null;
+    const lons = points.map(p => Number(p[0])); const lats = points.map(p => Number(p[1]));
+    return { minLon: Math.min(...lons), maxLon: Math.max(...lons), minLat: Math.min(...lats), maxLat: Math.max(...lats) };
+  }
+
+  mapPoint(lat?: number | null, lon?: number | null): { x: number; y: number } {
+    const b = this.campoGeoBounds();
+    if (!b || !Number.isFinite(lat) || !Number.isFinite(lon)) return { x: -20, y: -20 };
+    const span = Math.max(b.maxLon - b.minLon, b.maxLat - b.minLat, 0.0001);
+    const scale = 280 / span;
+    return { x: 20 + (Number(lon) - b.minLon) * scale, y: 20 + (b.maxLat - Number(lat)) * scale };
+  }
+
+  /** Convierte GeoJSON real (longitud, latitud) a trazos SVG con escala compartida. */
+  geoPath(geoJson?: string | null): string {
+    const bounds = this.campoGeoBounds();
+    const rings = this.geoRings(geoJson);
+    if (!bounds || !rings.length) return '';
+    const span = Math.max(bounds.maxLon - bounds.minLon, bounds.maxLat - bounds.minLat, 0.0001);
+    const scale = 280 / span;
+    return rings.map(ring => ring.map((p, i) => {
+      const x = 20 + (Number(p[0]) - bounds.minLon) * scale;
+      const y = 20 + (bounds.maxLat - Number(p[1])) * scale;
+      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ') + ' Z').join(' ');
+  }
+
+  trackById<T extends { id: number | string }>(_i: number, item: T): number | string { return item.id; }
 
   centrarVistaGeneral(): void {
     this.store.vista.set(null);
@@ -917,6 +1157,8 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   abrirModalOperario(operario?: Operario): void {
     this.operarioEditandoId = operario?.id;
     this.nuevoOperarioNombre = operario?.nombre ?? '';
+    this.nuevoOperarioTelefono = operario?.telefono ?? '';
+    this.errorTelefonoOperario = '';
     this.nuevoOperarioCi = operario?.ci ?? '';
     this.nuevoOperarioCargo = operario?.cargo ?? 'Regador';
     this.nuevoOperarioFincaId = operario?.fincaId ?? this.store.fincaActivaId();
@@ -952,6 +1194,12 @@ export class HudComponent implements AfterViewInit, OnDestroy {
 
   async guardarNuevoOperario(): Promise<void> {
     if (this.guardandoOperario() || this.cargandoParcelasOperario()) return;
+    if (!this.auth.canManageInsumos()) return;
+    if (this.telefonoOperarioInvalido) {
+      this.errorTelefonoOperario = 'Ingresa un celular internacional válido; en Bolivia, +591 y ocho dígitos que comiencen en 6 o 7.';
+      return;
+    }
+    this.errorTelefonoOperario = '';
     if (!this.nuevoOperarioNombre.trim() || !this.nuevoOperarioCi.trim()) {
       this.store.toast('warn', 'Datos incompletos', 'Ingresa nombre completo y CI del operario.');
       return;
@@ -961,6 +1209,7 @@ export class HudComponent implements AfterViewInit, OnDestroy {
       const conCuenta = this.nuevoOperarioCrearCuenta || this.operarioTieneCuenta;
       const ok = await this.store.crearOperario({
         nombre: this.nuevoOperarioNombre.trim(),
+        telefono: this.telefonoOperarioNormalizado,
         ci: this.nuevoOperarioCi.trim().toUpperCase(),
         cargo: this.nuevoOperarioCargo.trim(),
         fincaId: this.nuevoOperarioFincaId ? Number(this.nuevoOperarioFincaId) : null,
@@ -968,7 +1217,7 @@ export class HudComponent implements AfterViewInit, OnDestroy {
         crearCuenta: conCuenta,
         email: conCuenta ? this.nuevoOperarioEmail.trim() : undefined,
         password: conCuenta && this.nuevoOperarioPassword ? this.nuevoOperarioPassword : undefined
-      }, this.operarioEditandoId);
+      }, this.operarioEditandoId, mensaje => { this.errorTelefonoOperario = mensaje; });
       if (ok) this.cerrarModalOperario();
     } finally {
       this.guardandoOperario.set(false);

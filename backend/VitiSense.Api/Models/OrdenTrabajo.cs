@@ -21,6 +21,9 @@ public class OrdenTrabajo
 
     public string Prioridad { get; set; } = "Normal"; // Normal | Alta | Urgente
     public string Estado { get; set; } = "Pendiente"; // Pendiente | EnProgreso | Completada
+    public DateTime? FechaInicioUtc { get; set; }
+    public int? IncidenciaId { get; set; }
+    public int? PropuestaId { get; set; }
     public string Origen { get; set; } = "Manual"; // IA_Aprobada | Manual
     public string? FirmaAutorizacion { get; set; }
     public int? RecomendacionIaId { get; set; }

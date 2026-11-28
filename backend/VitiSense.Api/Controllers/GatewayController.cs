@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
 using System.Text;
+using VitiSense.Api.Campo;
 using VitiSense.Api.Data;
 using VitiSense.Api.DTOs;
 using VitiSense.Api.Models;
@@ -16,11 +18,13 @@ public class GatewayController : ControllerBase
 {
     private readonly VitiSenseDbContext _context;
     private readonly ILogger<GatewayController> _logger;
+    private readonly DispositivosOptions _dispositivos;
 
-    public GatewayController(VitiSenseDbContext context, ILogger<GatewayController> logger)
+    public GatewayController(VitiSenseDbContext context, ILogger<GatewayController> logger, IOptions<DispositivosOptions> dispositivos)
     {
         _context = context;
         _logger = logger;
+        _dispositivos = dispositivos.Value;
     }
 
     private const string ApiKeyHeader = "X-Gateway-ApiKey";
@@ -37,6 +41,8 @@ public class GatewayController : ControllerBase
         var apiKey = Request.Headers[ApiKeyHeader].FirstOrDefault()?.Trim();
         if (string.IsNullOrWhiteSpace(apiKey))
         {
+            if (_dispositivos.ExigirApiKey)
+                return (null, Unauthorized(new { mensaje = "Se requiere la clave del gateway para enviar mediciones reales." }));
             return (null, null);
         }
 
@@ -76,6 +82,25 @@ public class GatewayController : ControllerBase
             Encoding.UTF8.GetBytes(esperada),
             Encoding.UTF8.GetBytes(recibida));
     }
+
+    /// <summary>
+    /// Un gateway autenticado solo puede informar nodos de su propio arbol mesh.
+    /// Se recorre NodoPadreId hasta la raiz (NivelCascada 0 = gateway).
+    /// </summary>
+    private static bool NodoPertenece(GatewayDispositivo? gw, NodoCampo nodo, Dictionary<int, NodoCampo> nodosById)
+    {
+        if (gw == null) return true; // Solo modo local de demostracion sin clave.
+        var actual = nodo;
+        var visitados = new HashSet<int>();
+        while (actual.NodoPadreId.HasValue && visitados.Add(actual.Id))
+        {
+            if (!nodosById.TryGetValue(actual.NodoPadreId.Value, out var padre)) return false;
+            actual = padre;
+        }
+        return string.Equals(actual.CodigoNodo, gw.CodigoGateway, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string OrigenLectura(GatewayDispositivo? gw) => gw != null ? "Real" : "Desconocida";
 
     /// <summary>
     /// Log de los últimos paquetes recibidos por el Gateway (lecturas más recientes con código de nodo).
@@ -131,6 +156,7 @@ public class GatewayController : ControllerBase
 
         var nodos = await _context.Nodos.ToListAsync();
         var nodoMap = nodos.ToDictionary(n => n.CodigoNodo.ToUpperInvariant(), n => n);
+        var nodosById = nodos.ToDictionary(n => n.Id, n => n);
 
         var lecturasNuevas = new List<LecturaTelemetria>();
         var alertasNuevas = new List<AlertaPerimetral>();
@@ -141,6 +167,11 @@ public class GatewayController : ControllerBase
             if (!nodoMap.TryGetValue(codigo, out var nodo))
             {
                 _logger.LogWarning("Trama descartada para nodo no registrado: {Codigo}", trama.CodigoNodo);
+                continue;
+            }
+            if (!NodoPertenece(gwAutenticado, nodo, nodosById))
+            {
+                _logger.LogWarning("Trama descartada: nodo {Codigo} no pertenece al gateway autenticado.", codigo);
                 continue;
             }
 
@@ -160,7 +191,8 @@ public class GatewayController : ControllerBase
                 GasHumoPpm = trama.GasHumoPpm,
                 LluviaMm = Math.Max(0.0, Math.Round(trama.LluviaMm, 2)),
                 VoltajeBateria = trama.VoltajeBateria,
-                FlagsEstado = trama.FlagsEstado
+                FlagsEstado = trama.FlagsEstado,
+                Origen = OrigenLectura(gwAutenticado)
             };
             lecturasNuevas.Add(lectura);
 
@@ -177,7 +209,8 @@ public class GatewayController : ControllerBase
                         TipoAlerta = "BateriaCritica",
                         ValorDetectado = nodo.PorcentajeBateria,
                         MensajeIdUnico = msgId,
-                        FechaHoraUtc = DateTime.UtcNow
+                        FechaHoraUtc = DateTime.UtcNow,
+                        Origen = OrigenLectura(gwAutenticado)
                     });
                 }
             }
@@ -195,7 +228,8 @@ public class GatewayController : ControllerBase
                         TipoAlerta = "IncendioFlooding",
                         ValorDetectado = trama.GasHumoPpm,
                         MensajeIdUnico = msgId,
-                        FechaHoraUtc = DateTime.UtcNow
+                        FechaHoraUtc = DateTime.UtcNow,
+                        Origen = OrigenLectura(gwAutenticado)
                     });
                 }
             }
@@ -212,7 +246,8 @@ public class GatewayController : ControllerBase
                         TipoAlerta = "EstresHidricoSevero",
                         ValorDetectado = trama.HumedadSueloPct,
                         MensajeIdUnico = msgId,
-                        FechaHoraUtc = DateTime.UtcNow
+                        FechaHoraUtc = DateTime.UtcNow,
+                        Origen = OrigenLectura(gwAutenticado)
                     });
                 }
             }
@@ -273,6 +308,7 @@ public class GatewayController : ControllerBase
 
         var nodos = await _context.Nodos.ToListAsync();
         var nodoMap = nodos.ToDictionary(n => n.CodigoNodo.ToUpperInvariant(), n => n);
+        var nodosById = nodos.ToDictionary(n => n.Id, n => n);
 
         // Ordenar cronologicamente todos los paquetes por timestamp original de captura en campo
         var paquetesOrdenados = lote.Paquetes
@@ -294,6 +330,11 @@ public class GatewayController : ControllerBase
             {
                 var codigo = trama.CodigoNodo.Trim().ToUpperInvariant();
                 if (!nodoMap.TryGetValue(codigo, out var nodo)) continue;
+                if (!NodoPertenece(gwAutenticado, nodo, nodosById))
+                {
+                    duplicadasOmitidas++;
+                    continue;
+                }
 
                 // Evitar duplicacion si el Gateway reenvia el mismo archivo SD tras corte de luz
                 var yaExiste = await _context.Lecturas.AnyAsync(l => l.NodoId == nodo.Id && l.FechaHoraUtc == ts);
@@ -314,7 +355,8 @@ public class GatewayController : ControllerBase
                     GasHumoPpm = trama.GasHumoPpm,
                     LluviaMm = Math.Max(0.0, Math.Round(trama.LluviaMm, 2)),
                     VoltajeBateria = trama.VoltajeBateria,
-                    FlagsEstado = trama.FlagsEstado
+                    FlagsEstado = trama.FlagsEstado,
+                    Origen = OrigenLectura(gw)
                 });
 
                 // Actualizar telemetria del nodo con el paquete mas reciente del lote
@@ -398,7 +440,8 @@ public class GatewayController : ControllerBase
             TipoAlerta = string.IsNullOrWhiteSpace(alertaDto.TipoAlerta) ? "IncendioFlooding" : alertaDto.TipoAlerta,
             ValorDetectado = alertaDto.ValorDetectado,
             MensajeIdUnico = alertaDto.MensajeIdUnico,
-            Atendida = false
+            Atendida = false,
+            Origen = OrigenLectura(gwAutenticado)
         };
 
         await _context.Alertas.AddAsync(alerta);
@@ -414,7 +457,8 @@ public class GatewayController : ControllerBase
             HumedadSueloPct = 30.0,
             HumedadAmbientePct = 20.0,
             VoltajeBateria = 3.8,
-            FlagsEstado = 0b00001000 // Flag de alerta MQ-2
+            FlagsEstado = 0b00001000, // Flag de alerta MQ-2
+            Origen = OrigenLectura(gwAutenticado)
         };
         await _context.Lecturas.AddAsync(lecturaInmediata);
 

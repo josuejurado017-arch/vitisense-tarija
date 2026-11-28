@@ -126,6 +126,12 @@
       <button class="nav-btn" [class.active]="store.vista() === 'labores'" (click)="alternarVista('labores')">
         {{ i18n.t('nav.labores') }}
       </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'campo'" (click)="verCampo('equipo')">
+        {{ i18n.t('nav.campo') }}
+      </button>
+      <button class="nav-btn" [class.active]="store.vista() === 'agua'" (click)="alternarVista('agua')">
+        {{ i18n.t('nav.agua') }}
+      </button>
       <button class="nav-btn" *ngIf="!auth.isOperario()" [class.active]="store.vista() === 'inventario'" (click)="alternarVista('inventario')">
         {{ i18n.t('nav.inventario') }}
       </button>
@@ -182,6 +188,8 @@
     {{ etiquetaPruebaIncendio() }}
   </button>
 </aside>
+
+
 
 <!-- LEYENDA FLOTANTE (Inferior Izquierda) -->
 <aside class="tactical-legend glass-panel" *ngIf="vistaActual() === '3d'" [class.hidden-mobile]="store.vista() !== null || store.nodoSeleccionado() !== null">
@@ -391,6 +399,280 @@
   <div class="dash-grid">
     <!-- Columna principal (68%): modulo activo de la barra de navegacion -->
     <div class="dash-main">
+
+<!-- MODULOS DE CAMPO Y AGUA (Santa Ana) -->
+<section class="modal-panel glass-panel campo-panel" *ngIf="store.vista() === 'campo'">
+  <div class="sheet-handle"></div>
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">TRAZABILIDAD DE CAMPO</span>
+      <h2>CAMPO Y TELEGRAM</h2>
+      <p class="subtext">Avisos, tareas, consumos y mapa con ubicaciones verificadas. Sin mediciones inventadas.</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn-secondary" (click)="cargarCampo()">Actualizar</button>
+      <button class="btn-close" aria-label="Cerrar" (click)="alternarVista('campo')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="campo-status-banner" [class.campo-status-on]="campoEstado()?.telegramActivo">
+    <span class="campo-status-dot"></span>
+    <div>
+      <strong>Telegram: {{ campoEstado()?.estado || 'Comprobando estado' }}</strong>
+      <p>{{ campoEstado()?.diagnostico || 'Cargando diagnostico...' }}</p>
+      <small *ngIf="campoEstado() as e">Modo: {{ e.modo }} · Bot validado por getMe: {{ e.bot || 'sin validar' }} · Esperado: {{ e.botEsperado || 'sin configurar' }} · Enlace publico valido: {{ e.enlaceWebValido ? 'si' : 'no' }} · Farmbox: {{ e.farmbox }}</small>
+    </div>
+  </div>
+
+  <div class="campo-links" *ngIf="campoEnlaces() as links">
+    <button type="button" class="btn-mini" *ngIf="links.telegram" (click)="windowOpen(links.telegram)">Abrir bot de Telegram</button>
+    <span>{{ links.mensaje }}</span>
+    <a *ngIf="links.web" [href]="links.web" target="_blank" rel="noopener noreferrer">Abrir vista publica de campo</a>
+  </div>
+
+  <nav class="campo-tabs" aria-label="Secciones de campo">
+    <button type="button" [class.active]="subtabCampo() === 'equipo'" (click)="verCampo('equipo')">Equipo y Telegram</button>
+    <button type="button" [class.active]="subtabCampo() === 'bitacora'" (click)="verCampo('bitacora')">Bitacora</button>
+    <button type="button" [class.active]="subtabCampo() === 'mapa'" (click)="verCampo('mapa')">Mapa 2D</button>
+  </nav>
+
+  <p class="campo-loading" *ngIf="cargandoCampo()">Cargando informacion de campo...</p>
+
+  <p class="campo-note" *ngIf="!auth.canManageInsumos()">
+    Puedes consultar tus tareas y tu parcela. Para cambiar celulares, invitaciones o asignaciones pide al administrador o soporte.
+  </p>
+
+  <ng-container *ngIf="campoInvitacion() as inv">
+    <div class="campo-invite">
+      <strong>Invitacion para {{ invitacionPara || 'el operario' }}</strong>
+      <p>Copiala y entregala ahora. Caduca y deja de servir en cuanto se use.</p>
+      <code>{{ inv.enlace }}</code>
+      <div class="campo-card-actions">
+        <button type="button" class="btn-mini" (click)="windowOpen(inv.enlace)">Abrir</button>
+        <button type="button" class="btn-mini" (click)="campoInvitacion.set(null); invitacionPara = ''">Ya la entregue</button>
+      </div>
+      <small>Vence: {{ inv.venceUtc | date:'short' }}</small>
+    </div>
+  </ng-container>
+
+  <ng-container *ngIf="subtabCampo() === 'equipo'">
+    <ng-container *ngIf="auth.canManageInsumos()">
+      <p class="campo-note">Solo administrador y soporte pueden registrar telefonos, invitar, revocar y activar. El operario nunca se registra solo desde el bot.</p>
+      <div class="campo-grid">
+        <article class="campo-card" *ngFor="let o of campoOperarios(); trackBy: trackById">
+          <header class="campo-card-head">
+            <div>
+              <strong>{{ o.nombre }}</strong>
+              <small class="subtext">{{ o.cargo }} · CI {{ o.ci }}</small>
+            </div>
+            <span class="campo-chip" [class.ok]="o.telegram === 'Vinculado'">{{ o.telegram }}</span>
+          </header>
+
+          <div class="campo-form-row">
+            <label>Celular Bolivia (+591)
+              <input type="tel" [(ngModel)]="telefonoOperario[o.id]" [name]="'tel-' + o.id" placeholder="+591 7XXXXXXX" />
+            </label>
+            <button type="button" class="btn-mini" (click)="guardarTelefono(o)">Guardar celular</button>
+          </div>
+
+          <div class="campo-assign">
+            <span class="section-label">Cuarteles asignados</span>
+            <div class="campo-checks">
+              <label *ngFor="let p of campoResumen()?.parcelas || []">
+                <input type="checkbox" [ngModel]="(asignaciones[o.id] || []).includes(p.id)"
+                  (ngModelChange)="alternarAsignacion(o.id, p.id)" [name]="'asig-' + o.id + '-' + p.id" />
+                {{ p.nombre }}
+              </label>
+            </div>
+            <button type="button" class="btn-mini" (click)="guardarAsignacion(o)">Guardar asignacion</button>
+          </div>
+
+          <div class="campo-card-actions">
+            <button type="button" class="btn-mini" (click)="editarOperarioCampo(o)">Editar</button>
+            <button type="button" class="btn-mini" (click)="invitarTelegram(o)">Vincular</button>
+            <button type="button" class="btn-mini" (click)="enviarPrueba(o)" [disabled]="o.telegram !== 'Vinculado'">Enviar prueba</button>
+            <button type="button" class="btn-mini" (click)="revocarTelegram(o)" [disabled]="o.telegram !== 'Vinculado'">Revocar</button>
+            <button type="button" class="btn-mini" [class.danger]="o.activo" (click)="activarOperario(o, !o.activo)">{{ o.activo ? 'Desactivar' : 'Activar' }}</button>
+          </div>
+          <small class="subtext">Cuenta: {{ o.cuenta || 'Sin cuenta' }} · Finca: {{ nombreParcela(o.fincaId) }} · Celular actualizado: {{ o.telefonoActualizadoUtc | date:'short' }}</small>
+        </article>
+      </div>
+
+      <div class="campo-log-grid">
+        <article class="campo-log-card">
+          <h3>Acciones del encargado</h3>
+          <div class="campo-empty" *ngIf="!campoAuditoria().length">Sin acciones registradas.</div>
+          <div class="campo-entry" *ngFor="let a of campoAuditoria()">
+            <strong>{{ a.accion }}</strong>
+            <p>{{ a.detalle }}</p>
+            <small>{{ a.fechaUtc | date:'short' }}</small>
+          </div>
+        </article>
+        <article class="campo-log-card">
+          <h3>Estado de avisos de Telegram</h3>
+          <div class="campo-empty" *ngIf="!campoNotificaciones().length">Sin avisos en cola.</div>
+          <div class="campo-entry" *ngFor="let n of campoNotificaciones()">
+            <strong>{{ n.estado }}</strong>
+            <small>Creado {{ n.creadaUtc | date:'short' }} · Enviado {{ n.enviadaUtc ? (n.enviadaUtc | date:'short') : 'pendiente' }} · Recibido {{ n.recibidaUtc ? (n.recibidaUtc | date:'short') : 'pendiente' }}</small>
+          </div>
+        </article>
+      </div>
+    </ng-container>
+  </ng-container>
+
+  <ng-container *ngIf="subtabCampo() === 'bitacora'">
+    <div class="campo-log-grid">
+      <article class="campo-log-card">
+        <h3>1. Problemas reportados</h3>
+        <div class="campo-empty" *ngIf="!campoResumen()?.incidencias?.length">No hay problemas registrados.</div>
+        <div class="campo-entry" *ngFor="let i of campoResumen()?.incidencias || []; trackBy: trackById">
+          <strong>{{ i.codigo }} · {{ i.categoria }}</strong>
+          <p>{{ i.descripcion }}</p>
+          <small>{{ nombreParcela(i.parcelaId) }} · Reporto {{ nombrePersona(i.usuarioId) }} · {{ i.fechaRegistroUtc | date:'short' }} · {{ i.prioridad }} · {{ i.estado }}</small>
+        </div>
+      </article>
+
+      <article class="campo-log-card">
+        <h3>2. Propuestas</h3>
+        <div class="campo-empty" *ngIf="!campoResumen()?.propuestas?.length">No hay propuestas registradas.</div>
+        <div class="campo-entry" *ngFor="let p of campoResumen()?.propuestas || []; trackBy: trackById">
+          <strong>Incidencia {{ p.incidenciaId }}</strong>
+          <p>{{ p.descripcion }}</p>
+          <small>{{ p.origen }} · {{ p.estado }} · {{ p.fechaUtc | date:'short' }}</small>
+        </div>
+      </article>
+
+      <article class="campo-log-card">
+        <h3>3. Autorizaciones</h3>
+        <div class="campo-empty" *ngIf="!campoAutorizaciones().length">No hay autorizaciones registradas.</div>
+        <div class="campo-entry" *ngFor="let a of campoAutorizaciones()">
+          <strong>{{ a.accion }}</strong>
+          <p>{{ a.detalle }}</p>
+          <small>{{ a.fechaUtc | date:'short' }}</small>
+        </div>
+      </article>
+
+      <article class="campo-log-card">
+        <h3>4. Ejecucion y verificacion</h3>
+        <div class="campo-empty" *ngIf="!campoResumen()?.trabajos?.length">No hay trabajos registrados.</div>
+        <div class="campo-entry" *ngFor="let w of campoResumen()?.trabajos || []; trackBy: trackById">
+          <strong>{{ w.actividad }}</strong>
+          <p>{{ w.observaciones }}</p>
+          <small>Parcela {{ nombreParcela(w.parcelaId) }} · Ejecuto {{ nombrePersona(w.usuarioId) }} · {{ w.finUtc | date:'short' }}</small>
+          <p class="campo-result" *ngIf="w.resultado">Resultado: {{ w.resultado }}</p>
+          <p class="campo-result" *ngIf="w.verificacion">Verificacion: {{ w.verificacion }}</p>
+        </div>
+      </article>
+
+      <article class="campo-log-card">
+        <h3>5. Consumos y devoluciones</h3>
+        <div class="campo-empty" *ngIf="!campoResumen()?.consumos?.length">No se registraron materiales.</div>
+        <div class="campo-entry" *ngFor="let c of campoResumen()?.consumos || []; trackBy: trackById">
+          <strong>{{ nombreInsumo(c.insumoId) }} · {{ c.cantidad }} {{ c.unidad }}</strong>
+          <small>Trabajo {{ c.trabajoId }} · {{ c.almacen || 'sin almacen' }} · Lote {{ c.loteInventario || 'sin lote' }}</small>
+        </div>
+        <div class="campo-entry" *ngFor="let m of campoResumen()?.movimientos || []; trackBy: trackById">
+          <strong>Movimiento {{ m.delta > 0 ? '+' : '' }}{{ m.delta }}</strong>
+          <small>{{ m.motivo }} · {{ m.fechaUtc | date:'short' }}</small>
+        </div>
+      </article>
+
+      <article class="campo-log-card">
+        <h3>6. Muestras de suelo y evidencias</h3>
+        <div class="campo-empty" *ngIf="!campoResumen()?.muestras?.length && !campoResumen()?.adjuntos?.length">No hay muestras ni evidencias.</div>
+        <div class="campo-entry" *ngFor="let s of campoResumen()?.muestras || []; trackBy: trackById">
+          <strong>Muestra {{ s.id }} · {{ nombreParcela(s.parcelaId) }}</strong>
+          <p>{{ s.resultados }}</p>
+          <small>{{ s.fechaTomaUtc | date:'short' }} · {{ s.estado }}</small>
+        </div>
+        <div class="campo-entry" *ngFor="let a of campoResumen()?.adjuntos || []; trackBy: trackById">
+          <strong>{{ a.nombre }}</strong>
+          <small>{{ a.estado }} · {{ a.mime }}</small>
+          <button type="button" class="btn-mini" *ngIf="a.estado === 'Disponible'" (click)="descargarAdjunto(a.id, a.nombre)">Descargar</button>
+        </div>
+      </article>
+    </div>
+
+    <div class="campo-evidence">
+      <h3>Adjuntar evidencia</h3>
+      <p class="subtext">La foto queda ligada al registro correcto. No se guarda en el celular del operario.</p>
+      <div class="campo-form-row">
+        <select [(ngModel)]="evidenciaDestino.incidenciaId" name="evidenciaIncidencia">
+          <option [ngValue]="undefined">Problema (opcional)</option>
+          <option *ngFor="let i of campoResumen()?.incidencias || []" [ngValue]="i.id">{{ i.codigo }}</option>
+        </select>
+        <select [(ngModel)]="evidenciaDestino.trabajoId" name="evidenciaTrabajo">
+          <option [ngValue]="undefined">Trabajo (opcional)</option>
+          <option *ngFor="let w of campoResumen()?.trabajos || []" [ngValue]="w.id">{{ w.actividad }}</option>
+        </select>
+        <input type="file" (change)="onEvidencia($event)" accept="image/*,application/pdf" />
+        <button type="button" class="btn-mini" (click)="subirEvidencia()">Guardar evidencia</button>
+      </div>
+    </div>
+  </ng-container>
+
+  <ng-container *ngIf="subtabCampo() === 'mapa'">
+    <p class="campo-note">{{ campoMapa()?.aviso || 'Solo se muestran limites y puntos verificados.' }}</p>
+    <div class="campo-map-wrap">
+      <svg class="campo-map-svg" viewBox="0 0 320 320" role="img" aria-label="Mapa 2D de parcelas y puntos verificados">
+        <rect x="0" y="0" width="320" height="320" class="campo-map-bg"></rect>
+        <path *ngFor="let p of campoMapa()?.parcelas || []" [attr.d]="geoPath(p.geoJson)"
+          class="campo-map-parcel" [class.unverified]="!p.geografiaVerificadaUtc">
+          <title>{{ p.nombre }}</title>
+        </path>
+        <circle *ngFor="let s of campoMapa()?.sensores || []; trackBy: trackById"
+          [attr.cx]="mapPoint(s.latitud, s.longitud).x" [attr.cy]="mapPoint(s.latitud, s.longitud).y" r="4" class="campo-map-sensor">
+          <title>{{ s.codigoNodo }}</title>
+        </circle>
+        <circle *ngFor="let i of campoMapa()?.problemas || []; trackBy: trackById"
+          [attr.cx]="mapPoint(i.latitud, i.longitud).x" [attr.cy]="mapPoint(i.latitud, i.longitud).y" r="4" class="campo-map-issue">
+          <title>{{ i.codigo }}</title>
+        </circle>
+        <circle *ngFor="let s of campoMapa()?.muestras || []; trackBy: trackById"
+          [attr.cx]="mapPoint(s.latitud, s.longitud).x" [attr.cy]="mapPoint(s.latitud, s.longitud).y" r="3" class="campo-map-sample">
+          <title>Muestra {{ s.id }}</title>
+        </circle>
+      </svg>
+      <div class="campo-map-legend">
+        <span><i class="dot sensor"></i> Sensor verificado</span>
+        <span><i class="dot issue"></i> Problema verificado</span>
+        <span><i class="dot sample"></i> Muestra verificada</span>
+      </div>
+    </div>
+
+    <div class="campo-empty" *ngIf="!campoMapa()?.parcelas?.length && !campoMapa()?.sensores?.length">
+      No hay limites ni ubicaciones verificadas. No se inventan coordenadas.
+    </div>
+
+    <div *ngIf="auth.canManageInsumos()" class="campo-geo-form">
+      <h3>Registrar limites verificados</h3>
+      <p class="subtext">Pega un GeoJSON Polygon/MultiPolygon con longitud y latitud reales e indica la fuente.</p>
+      <div class="campo-form-row">
+        <select [(ngModel)]="geoParcelaId" name="geoParcela">
+          <option [ngValue]="null">Selecciona parcela</option>
+          <option *ngFor="let p of campoResumen()?.parcelas || []" [ngValue]="p.id">{{ p.nombre }}</option>
+        </select>
+        <input type="text" [(ngModel)]="geoFuente" name="geoFuente" placeholder="Fuente verificada (catastro, GPS, plano)" />
+      </div>
+      <textarea [(ngModel)]="geoJsonText" name="geoJson" rows="4" placeholder='{"type":"Polygon","coordinates":[[[-64.68,-21.59],...]]}'></textarea>
+      <button type="button" class="btn-mini" (click)="guardarGeografia()">Guardar limites verificados</button>
+    </div>
+  </ng-container>
+</section>
+
+<section class="modal-panel glass-panel campo-panel" *ngIf="store.vista() === 'agua'">
+  <div class="sheet-handle"></div>
+  <div class="panel-header">
+    <h2>{{ i18n.t('nav.agua') }}</h2>
+    <button type="button" class="btn-close" aria-label="Cerrar agua y drenaje" (click)="alternarVista('agua')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+  </div>
+  <app-santa-ana [soloAgua]="true"></app-santa-ana>
+</section>
 
 <!-- ====================================================================== -->
 <!-- MONITOR EN VIVO DEL HARDWARE REAL (mismos campos que la API del nodo)  -->
@@ -1969,7 +2251,7 @@
   <div class="modal-card glass-panel" role="dialog" aria-modal="true" aria-labelledby="parcelaModalTitle">
     <div class="panel-header">
       <h3 id="parcelaModalTitle">{{ i18n.t(parcelaEditandoId ? 'parcelas.edit' : 'parcelas.new') }} · {{ store.fincaActiva()?.nombre }}</h3>
-      <button type="button" class="btn-close" (click)="mostrarModalParcela.set(false)" [disabled]="guardandoParcela()" aria-label="Close">✕</button>
+      <button type="button" class="btn-close" (click)="mostrarModalParcela.set(false)" [disabled]="guardandoParcela()" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
     </div>
     <form class="tactical-form" #parcelaForm="ngForm" (ngSubmit)="guardarParcela()">
       <div class="form-group">
@@ -2016,6 +2298,14 @@
       <div class="form-group">
         <label>{{ i18n.t('operarios.nameLabel') }}</label>
         <input type="text" [(ngModel)]="nuevoOperarioNombre" name="opNombre" [placeholder]="i18n.t('operarios.namePh')" maxlength="200" required />
+      </div>
+      <div class="form-group" *ngIf="auth.canManageInsumos()">
+        <label for="opTelefono">Número de celular (Telegram)</label>
+        <input id="opTelefono" name="opTelefono" type="tel" inputmode="tel" autocomplete="tel" placeholder="+591 XXXXXXXX"
+          [(ngModel)]="nuevoOperarioTelefono" (ngModelChange)="errorTelefonoOperario = ''" #opTelefono="ngModel" maxlength="40"
+          aria-describedby="opTelefonoAyuda opTelefonoError" [attr.aria-invalid]="telefonoOperarioInvalido || !!errorTelefonoOperario" />
+        <small id="opTelefonoAyuda" class="subtext">Debe corresponder a la cuenta de Telegram del operario. Si cambia, deberá activar nuevamente su vinculación. Guardarlo no vincula Telegram.</small>
+        <small id="opTelefonoError" role="alert" style="color: #fca5a5" *ngIf="errorTelefonoOperario || (opTelefono.dirty && telefonoOperarioInvalido)">{{ errorTelefonoOperario || 'Ingresa un celular internacional válido. En Bolivia: +591 y ocho dígitos que comiencen en 6 o 7.' }}</small>
       </div>
       <div class="form-row">
         <div class="form-group">
@@ -2068,7 +2358,7 @@
       </ng-container>
       <div class="modal-buttons">
         <button type="button" class="btn-secondary" (click)="cerrarModalOperario()" [disabled]="guardandoOperario()">{{ i18n.t('common.cancel') }}</button>
-        <button type="submit" class="btn-primary-action" [disabled]="guardandoOperario() || cargandoParcelasOperario() || operarioForm.invalid">{{ i18n.t('common.save') }}</button>
+        <button type="submit" class="btn-primary-action" [disabled]="guardandoOperario() || cargandoParcelasOperario() || operarioForm.invalid || telefonoOperarioInvalido">{{ i18n.t('common.save') }}</button>
       </div>
     </form>
   </div>
@@ -2448,6 +2738,11 @@
     </form>
   </div>
 </div>
+
+<!-- ====================================================================== -->
+<!-- CAMPO, TELEGRAM, BITACORA Y MAPA 2D VERIFICADO                         -->
+<!-- ====================================================================== -->
+
 
 <!-- TOASTS -->
 <div class="toast-container">

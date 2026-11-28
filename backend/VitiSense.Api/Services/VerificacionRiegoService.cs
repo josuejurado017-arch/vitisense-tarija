@@ -65,6 +65,22 @@ public static class VerificacionRiegoService
     }
 
     /// <summary>
+    /// Inicia la verificacion para una labor ya guardada (flujo TrabajoService): busca los nodos reales
+    /// de su cuartel. Idempotente: si la labor ya tiene estado de verificacion no la reinicia.
+    /// </summary>
+    public static async Task IniciarParaLaborAsync(VitiSenseDbContext ctx, LaborCampo labor)
+    {
+        if (labor.VerificacionSensor != null || !EsRiego(labor.TipoLabor)) return;
+        var idsParcela = await ctx.Nodos.AsNoTracking()
+            .Where(n => n.ParcelaId == labor.ParcelaId && n.NivelCascada > 0)
+            .Select(n => n.Id)
+            .ToListAsync();
+        var reales = await NodosRealesAsync(ctx, idsParcela);
+        await IniciarAsync(ctx, labor, reales);
+        if (labor.VerificacionSensor != null) await ctx.SaveChangesAsync();
+    }
+
+    /// <summary>
     /// Evalua riegos pendientes (opcionalmente de un cuartel): verificado si la humedad real subio
     /// al menos SubidaMinimaPct dentro de la ventana; no verificado si la ventana vencio sin subida.
     /// Al verificar, cierra las alertas de estres hidrico de esos nodos. El llamador guarda cambios.

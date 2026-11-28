@@ -960,6 +960,85 @@
 .toast-desc { font-size: 0.72rem; color: #9AA7B4; }
 
 /* ============================================================================
+   CAMPO / TELEGRAM / BITACORA / MAPA 2D
+   ============================================================================ */
+.campo-panel { width: min(1180px, calc(100vw - 40px)); }
+.campo-status-banner {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 12px 14px; margin-bottom: 12px; border-radius: 12px;
+  background: rgba(220, 38, 38, 0.08); border: 1px solid rgba(220, 38, 38, 0.35);
+}
+.campo-status-banner.campo-status-on { background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.35); }
+.campo-status-dot { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: #DC2626; flex: 0 0 auto; }
+.campo-status-on .campo-status-dot { background: #10B981; }
+.campo-status-banner strong { font-size: 0.85rem; }
+.campo-status-banner p { margin: 3px 0; font-size: 0.75rem; color: #C7D2DD; }
+.campo-status-banner small { display: block; font-size: 0.66rem; color: #8FA0B0; }
+.campo-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 0.75rem; color: #9AA7B4; }
+.campo-links a { color: #34D399; text-decoration: underline; }
+.campo-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.18); }
+.campo-tabs button {
+  padding: 9px 14px; border: none; border-bottom: 2px solid transparent;
+  background: transparent; color: #94A3B8; font-size: 0.75rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.05em; cursor: pointer;
+}
+.campo-tabs button.active { color: #34D399; border-bottom-color: #10B981; }
+.campo-loading, .campo-note { font-size: 0.75rem; color: #9AA7B4; margin: 6px 0 12px; }
+.campo-invite {
+  padding: 12px 14px; margin-bottom: 14px; border-radius: 12px;
+  background: rgba(16, 185, 129, 0.09); border: 1px solid rgba(16, 185, 129, 0.4);
+}
+.campo-invite strong { font-size: 0.85rem; }
+.campo-invite p, .campo-invite small { font-size: 0.72rem; color: #9AA7B4; margin: 4px 0; }
+.campo-invite code { display: block; overflow-wrap: anywhere; margin: 8px 0; padding: 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); color: #A7F3D0; font-size: 0.72rem; }
+.campo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px; }
+.campo-card { padding: 14px; border-radius: 12px; background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(148, 163, 184, 0.16); }
+.campo-card-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.campo-card-head strong { font-size: 0.9rem; }
+.campo-card-head small { display: block; font-size: 0.68rem; }
+.campo-chip { padding: 3px 8px; border-radius: 999px; font-size: 0.62rem; font-weight: 800; background: rgba(217, 119, 6, 0.18); color: #FBBF24; white-space: nowrap; }
+.campo-chip.ok { background: rgba(16, 185, 129, 0.18); color: #34D399; }
+.campo-form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 10px; }
+.campo-form-row label { flex: 1 1 210px; font-size: 0.68rem; color: #9AA7B4; }
+.campo-form-row input, .campo-form-row select, .campo-geo-form textarea {
+  width: 100%; margin-top: 4px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(2, 6, 23, 0.75); color: #E2E8F0; font-size: 0.78rem;
+}
+.campo-assign { margin: 10px 0; }
+.campo-assign .section-label { font-size: 0.66rem; }
+.campo-checks { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 6px 0; }
+.campo-checks label { display: flex; align-items: center; gap: 5px; font-size: 0.7rem; color: #C7D2DD; }
+.campo-checks input { width: auto; accent-color: #10B981; }
+.campo-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.campo-card-actions .btn-mini.danger { border-color: rgba(220, 38, 38, 0.5); color: #FCA5A5; }
+button.btn-mini:disabled { opacity: 0.45; cursor: not-allowed; }
+.campo-log-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 14px; }
+.campo-log-card { padding: 14px; border-radius: 12px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.14); }
+.campo-log-card h3, .campo-evidence h3, .campo-geo-form h3 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 10px; }
+.campo-entry { padding: 8px 0; border-top: 1px solid rgba(148, 163, 184, 0.12); }
+.campo-entry strong { font-size: 0.76rem; }
+.campo-entry p { font-size: 0.72rem; color: #C7D2DD; margin: 3px 0; }
+.campo-entry small { display: block; font-size: 0.64rem; color: #8FA0B0; }
+.campo-entry .campo-result { color: #6EE7B7; }
+.campo-empty { padding: 10px; font-size: 0.72rem; color: #8FA0B0; }
+.campo-evidence { margin-top: 14px; padding: 14px; border-radius: 12px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.14); }
+.campo-map-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.campo-map-svg { width: min(420px, 100%); aspect-ratio: 1 / 1; border-radius: 12px; background: #071019; border: 1px solid rgba(148, 163, 184, 0.2); }
+.campo-map-bg { fill: #071019; }
+.campo-map-parcel { fill: rgba(16, 185, 129, 0.16); stroke: #34D399; stroke-width: 1.5; }
+.campo-map-parcel.unverified { fill: none; stroke: #64748B; stroke-dasharray: 4 3; }
+.campo-map-sensor { fill: #38BDF8; stroke: #E0F2FE; stroke-width: 1; }
+.campo-map-issue { fill: #F87171; stroke: #FECACA; stroke-width: 1; }
+.campo-map-sample { fill: #FBBF24; stroke: #FEF3C7; stroke-width: 1; }
+.campo-map-legend { display: flex; flex-direction: column; gap: 6px; font-size: 0.7rem; color: #9AA7B4; }
+.campo-map-legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.campo-map-legend .dot.sensor { background: #38BDF8; }
+.campo-map-legend .dot.issue { background: #F87171; }
+.campo-map-legend .dot.sample { background: #FBBF24; }
+.campo-geo-form { margin-top: 14px; padding: 14px; border-radius: 12px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.14); }
+.campo-geo-form textarea { min-height: 90px; resize: vertical; font-family: ui-monospace, monospace; }
+
+/* ============================================================================
    RESPONSIVIDAD TOTAL: TABLET Y MOVIL DE CAMPO (< 768px -> BOTTOM SHEETS)
    ============================================================================ */
 @media (max-width: 1180px) {
@@ -1067,6 +1146,16 @@
   .form-group {
     min-width: 100%;
   }
+
+  .campo-panel { width: 100%; }
+  .campo-form-row { flex-direction: column; align-items: stretch; }
+  .campo-form-row label { flex: none; width: 100%; }
+  .campo-grid,
+  .campo-log-grid { grid-template-columns: 1fr; }
+  .campo-tabs button { flex: 1 1 auto; padding: 10px 8px; font-size: 0.68rem; }
+  .campo-card-actions .btn-mini { flex: 1 1 44%; min-height: 40px; }
+  .campo-map-wrap { flex-direction: column; }
+  .campo-map-svg { width: 100%; }
 
   .toast-container {
     left: 10px;

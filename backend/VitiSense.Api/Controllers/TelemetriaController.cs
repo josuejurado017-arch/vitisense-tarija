@@ -130,7 +130,8 @@ public class TelemetriaController : ControllerBase
             VoltajeBateria = null,
             GasHumoPpm = null,
             LluviaMm = null,
-            FlagsEstado = flags
+            FlagsEstado = flags,
+            Origen = "Real" // Enlace live de hardware: habilita notificaciones de campo (Telegram) solo con datos reales
         };
         await _context.Lecturas.AddAsync(lectura);
 
@@ -140,14 +141,14 @@ public class TelemetriaController : ControllerBase
         {
             var msgId = $"MILDIU-{nodo.CodigoNodo}-{fechaUtc:yyyyMMddHH}";
             if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
-                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = "RiesgoMildiu", ValorDetectado = riesgoMildiu, MensajeIdUnico = msgId, FechaHoraUtc = DateTime.UtcNow });
+                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = "RiesgoMildiu", ValorDetectado = riesgoMildiu, MensajeIdUnico = msgId, FechaHoraUtc = DateTime.UtcNow, Origen = "Real" });
         }
         // Indices con los sensores reales (aire + suelo): Oidio, Botrytis, helada y golpe de calor
         async Task AlertaHoraria(string tipo, string prefijo, double valor)
         {
             var id = $"{prefijo}-{nodo.CodigoNodo}-{fechaUtc:yyyyMMddHH}";
             if (alertas.All(a => a.MensajeIdUnico != id) && !await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == id))
-                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = tipo, ValorDetectado = valor, MensajeIdUnico = id, FechaHoraUtc = DateTime.UtcNow });
+                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = tipo, ValorDetectado = valor, MensajeIdUnico = id, FechaHoraUtc = DateTime.UtcNow, Origen = "Real" });
         }
         double riesgoOidio = AgroRiesgos.Oidio(tempAire, humAire);
         double riesgoBotrytis = AgroRiesgos.Botrytis(tempAire, humAire, humedadSuavizada);
@@ -160,7 +161,7 @@ public class TelemetriaController : ControllerBase
         {
             var msgId = $"HIDRICO-{nodo.CodigoNodo}-{fechaUtc:yyyyMMdd}";
             if (!await _context.Alertas.AnyAsync(a => a.MensajeIdUnico == msgId))
-                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = "EstresHidricoSevero", ValorDetectado = humedadSuavizada, MensajeIdUnico = msgId, FechaHoraUtc = DateTime.UtcNow });
+                alertas.Add(new AlertaPerimetral { NodoOrigenId = nodo.Id, TipoAlerta = "EstresHidricoSevero", ValorDetectado = humedadSuavizada, MensajeIdUnico = msgId, FechaHoraUtc = DateTime.UtcNow, Origen = "Real" });
         }
         if (alertas.Count > 0) await _context.Alertas.AddRangeAsync(alertas);
 

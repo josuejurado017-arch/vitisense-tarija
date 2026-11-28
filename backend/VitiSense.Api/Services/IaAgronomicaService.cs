@@ -124,7 +124,9 @@ public class IaAgronomicaService
                    AVG("VoltajeBateria") AS "VoltajeBateria",
                    MAX("FlagsEstado") AS "FlagsEstado",
                    AVG("HumedadSueloCrudaPct") AS "HumedadSueloCrudaPct",
-                   CAST(AVG("SueloRawAdc") AS integer) AS "SueloRawAdc"
+                   CAST(AVG("SueloRawAdc") AS integer) AS "SueloRawAdc",
+                   -- Debe listar TODAS las columnas mapeadas de LecturaTelemetria (FromSqlRaw)
+                   CASE WHEN bool_or("Origen" = 'Real') THEN 'Real' ELSE MAX("Origen") END AS "Origen"
             FROM "Lecturas"
             WHERE "NodoId" = ANY({0}) AND "FechaHoraUtc" >= {1}
             GROUP BY "NodoId", 3

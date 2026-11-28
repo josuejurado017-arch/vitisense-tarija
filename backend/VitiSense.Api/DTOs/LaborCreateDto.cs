@@ -1,7 +1,11 @@
+using VitiSense.Api.Campo;
+
 namespace VitiSense.Api.DTOs;
 
 public class LaborCreateDto
 {
+    public Guid? Idempotencia { get; set; }
+    public List<MaterialInput>? Materiales { get; set; }
     public int ParcelaId { get; set; }
     public int OperarioId { get; set; }
     public string TipoLabor { get; set; } = string.Empty;

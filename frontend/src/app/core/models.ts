@@ -27,7 +27,7 @@ export interface HistorialCuartel {
 /** Nodos fuera de servicio: se dibujan en 3D pero no aportan telemetria a mapas, promedios ni IA. */
 export const ESTADOS_NODO_FUERA_SERVICIO: readonly string[] = ['EnMantenimiento', 'Reemplazado'];
 export const nodoOperativo = (n: { estado: string }): boolean => !ESTADOS_NODO_FUERA_SERVICIO.includes(n.estado);
-export type Vista = 'vivo' | 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto';
+export type Vista = 'vivo' | 'ordenes' | 'red' | 'ia' | 'infra' | 'labores' | 'inventario' | 'lotes' | 'impacto' | 'campo' | 'agua';
 export type PerfilTopografico = 'PoligonoQuebrada' | 'ValleEnL' | 'TerrazaRio';
 
 export interface FincaVinedo {
@@ -224,6 +224,7 @@ export interface Parcela {
 }
 
 export interface Operario {
+  telefono?: string | null;
   id: number;
   nombre: string;
   ci: string;
@@ -238,6 +239,7 @@ export interface Operario {
 }
 
 export interface OperarioCreate {
+  telefono?: string;
   nombre: string;
   ci: string;
   cargo: string;
@@ -494,4 +496,46 @@ export interface Toast {
   tipo: 'ok' | 'warn' | 'error';
   titulo: string;
   detalle?: string;
+}
+
+// --- Gestion de campo / Telegram / bitacora ---------------------------------
+export interface CampoOperario {
+  id: number; nombre: string; ci: string; cargo: string;
+  usuarioId?: number; cuenta: string | null; telefono: string | null;
+  telefonoActualizadoPor: number | null; telefonoActualizadoUtc: string | null;
+  fincaId: number | null; parcelaId: number | null; parcelaIds: number[];
+  activo: boolean; telegram: 'Vinculado' | 'Sin vincular';
+}
+export interface InvitacionTelegram { enlace: string; venceUtc: string }
+export interface CampoEstado {
+  estado: string; tokenConfigurado: boolean; transporte: string; receptorActivo: boolean; credencialesValidadas: boolean; ultimoPollingUtc?: string;
+  telegramActivo: boolean; modo: string; bot: string; botEsperado?: string; enlaceWebValido: boolean; diagnostico: string; farmbox: string;
+}
+export interface CampoEnlaces { telegram: string; web: string; mensaje: string }
+export interface CampoIncidence { id: number; codigo: string; parcelaId: number; categoria: string; descripcion: string; prioridad: string; estado: string; operarioId: number; usuarioId: number; fechaRegistroUtc: string }
+export interface CampoProposal { id: number; incidenciaId: number; descripcion: string; origen: string; estado: string; fechaUtc: string }
+export interface CampoWork { id: number; parcelaId: number; ordenId: number | null; incidenciaId: number | null; operarioId: number; usuarioId: number; actividad: string; observaciones: string; resultado: string; verificacion: string; finUtc: string }
+export interface CampoConsumption { id: number; trabajoId: number; insumoId: number; cantidad: number; unidad: string; almacen: string | null; loteInventario: string | null; costoUnitarioBob: number }
+export interface CampoMovement { id: number; consumoId: number; trabajoId: number; delta: number; motivo: string; fechaUtc: string }
+export interface CampoAttachment { id: string; incidenciaId: number | null; trabajoId: number | null; muestraId: number | null; nombre: string; estado: string; mime: string }
+export interface CampoSample { id: number; parcelaId: number; fechaTomaUtc: string; profundidadCm: number | null; resultados: string; estado: string }
+export interface CampoResumen {
+  parcelas: Parcela[];
+  incidencias: CampoIncidence[];
+  propuestas: CampoProposal[];
+  trabajos: CampoWork[];
+  autores: { id: number; nombreCompleto: string }[];
+  consumos: CampoConsumption[];
+  movimientos: CampoMovement[];
+  insumos: { id: number; nombre: string; unidad: string; stockActual: number }[];
+  muestras: CampoSample[];
+  adjuntos: CampoAttachment[];
+  actualizadoUtc: string;
+}
+export interface CampoMapa {
+  parcelas: { id: number; nombre: string; geoJson: string | null; geografiaVerificadaUtc: string | null }[];
+  sensores: { id: number; codigoNodo: string; parcelaId: number; latitud: number; longitud: number }[];
+  problemas: { id: number; codigo: string; parcelaId: number; latitud: number; longitud: number }[];
+  muestras: { id: number; parcelaId: number; latitud: number; longitud: number }[];
+  actualizadoUtc: string; aviso: string;
 }
