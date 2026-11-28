@@ -61,6 +61,7 @@ public class TelemetriaController : ControllerBase
         // 2. Validacion del payload
         if (dto == null)
             return BadRequest(new { mensaje = T("Cuerpo JSON vacio o invalido.", "Empty or invalid JSON body.") });
+        dto.AplicarAlias();
 
         var codigo = NormalizarCodigoNodo(dto.NodoId);
         if (codigo == null)
