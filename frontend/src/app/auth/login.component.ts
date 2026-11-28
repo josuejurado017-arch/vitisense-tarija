@@ -511,7 +511,7 @@ export class LoginComponent {
     try {
       await this.auth.login({ email: this.email, password: this.password });
       await this.store.cargarTodo();
-      this.store.iniciarPolling(15000);
+      this.store.iniciarPolling(5000);
       this.loggedIn.emit();
     } catch (err: any) {
       const msg = err?.error?.message || err?.message || this.i18n.t('login.errorDefault');
@@ -530,7 +530,7 @@ export class LoginComponent {
     try {
       await this.auth.quickLogin(rol);
       await this.store.cargarTodo();
-      this.store.iniciarPolling(15000);
+      this.store.iniciarPolling(5000);
       this.loggedIn.emit();
     } catch (err: any) {
       const msg = err?.error?.message || err?.message || this.i18n.t('login.errorDefault');

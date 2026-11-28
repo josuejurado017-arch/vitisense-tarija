@@ -252,12 +252,18 @@ export class VitiStore {
   }
   private iaEnCurso = false;
 
-  iniciarPolling(ms = 20_000): void {
+  /**
+   * Telemetria casi en tiempo real (cada `ms`) y recalculo del Copiloto local como maximo cada 15 s,
+   * para no saturar el pool de conexiones del Session pooler.
+   */
+  iniciarPolling(ms = 5_000): void {
     this.detenerPolling();
+    const ciclosIa = Math.max(1, Math.round(15_000 / ms));
+    let tick = 0;
     this.pollHandle = setInterval(() => {
       if (this.simulando()) return;
       void this.refrescarTelemetria();
-      void this.refrescarAnalisisIaSilencioso();
+      if (tick++ % ciclosIa === 0) void this.refrescarAnalisisIaSilencioso();
     }, ms);
   }
 
