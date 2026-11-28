@@ -134,6 +134,15 @@ if (!string.IsNullOrWhiteSpace(envSupabaseConn) &&
         Password = credenciales.Length > 1 ? Uri.UnescapeDataString(credenciales[1]) : "",
         SslMode = uri.Host.Contains('.') ? SslMode.Require : SslMode.Prefer
     };
+    // El Session pooler de Supabase (puerto 5432) admite como maximo 15 clientes por proyecto.
+    // Limitar el pool de Npgsql evita EMAXCONNSESSION en rafagas de peticiones paralelas del frontend:
+    // las peticiones esperan una conexion libre en lugar de fallar.
+    if (uri.Host.EndsWith("pooler.supabase.com", StringComparison.OrdinalIgnoreCase))
+    {
+        uriBuilder.MaxPoolSize = int.TryParse(Environment.GetEnvironmentVariable("DB_MAX_POOL_SIZE"), out var maxPool) && maxPool > 0
+            ? maxPool
+            : 10;
+    }
     envSupabaseConn = uriBuilder.ConnectionString;
 }
 
