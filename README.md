@@ -29,9 +29,19 @@ Bodegas Kohlberg opera tres fincas en el Valle Central de Tarija: **Finca Santa 
 - **Modulos operativos:** Ordenes (ejecucion en 2 toques), Red ESP-NOW, Analitica IA, Labores, Inventario, Lotes Brix, Impacto / ROI y Hardware / IPs, segun el rol.
 - **Columna lateral:** acceso al Gemelo 3D, alertas recientes y estado del Gateway de la finca.
 
+### Monitor en vivo y datos reales
+- **MONITOR EN VIVO:** mismos campos que envia el hardware (`temp_aire`, `hum_aire`, `suelo_pct`, `suelo_raw`), ultima lectura hace X s y tabla de ultimas lecturas, refresco cada 2 s.
+- **Solo datos reales:** en nodos del enlace en vivo no se muestra ni se inventa nada que el hardware no mida (sin temperatura de suelo, MQ-2, lluvia, bateria ni RSSI). Riego, mantenimiento y simulador nunca generan lecturas sobre nodos reales.
+- **Calidad del dato:** avisos de suelo saturado o sin calibrar (>= 95 %), valor crudo congelado y temperatura del aire que difiere mas de 5 C entre nodos.
+
+### Control interno con sensores
+- **Verificacion de riego:** un riego en un cuartel con nodos reales queda *Pendiente* con la humedad medida antes. Si la humedad sube al menos 3 puntos en 30 min queda *Verificado* (y se cierra el estres hidrico); si no, *No verificado*. Visible en la bitacora de LABORES.
+- **Historial productivo por cuartel (P2), ultimos 7 dias:** horas de datos, humedad de suelo, grados-dia, horas en riesgo de Mildiu / Oidio / Botrytis, horas de helada y calor, riegos verificados y aplicaciones fitosanitarias con sus insumos (sin costos).
+
 ### Gemelo Digital 3D (boton VER GEMELO 3D)
 - Poligono real de cada finca, espalderas, cauce y torre Gateway (Three.js).
-- Malla de calor IDW en tres capas: **Humedad**, **Temp. Suelo** y **Riesgo MQ-2**, calculada solo con nodos operativos.
+- Filtro **MAPA DE CALOR** con capas en vivo y transicion de color: humedad de suelo, exceso hidrico / drenaje, humedad y temperatura del aire, riesgo de Mildiu, Oidio, Botrytis y helada. Temperatura de suelo y MQ-2 solo aparecen si algun nodo mide esos datos.
+- Panel en vivo con el valor real de cada nodo para la capa activa.
 - Tarjeta de telemetria por nodo y por cuartel; panel de simulacion MQ-2 de la finca activa (rol Soporte).
 - Los nodos en mantenimiento se dibujan en gris, sin enlace y sin aportar datos al mapa ni a la IA.
 
@@ -39,7 +49,9 @@ Bodegas Kohlberg opera tres fincas en el Valle Central de Tarija: **Finca Santa 
 Motor `VitiSense-Predict-v2.2` (`Services/IaAgronomicaService.cs`), ejecutado 100% en el servidor sobre PostgreSQL, sin llamadas a APIs externas de LLM (costo en tokens: USD 0.00):
 - Regresion OLS sobre 18 ventanas, VPD (Tetens) y ETc fenologico para proyectar humedad a 24 h y 48 h.
 - Riego Deficitario Controlado en `ListoCosecha` y posposicion de riego por lluvia (`LluviaMm > 2.0`).
-- **Indice de riesgo de Mildiu / Lobesia** por cuartel y filtro Z-Score contra sensores anomalos.
+- **Indices de riesgo** con los sensores disponibles: Mildiu, Oidio (20-27 C, HR 40-70 %), Botrytis (15-25 C, HR >= 90 %), helada (<= 2 C), golpe de calor (>= 35 C) y Lobesia por temperatura del aire. Son indicadores de condiciones favorables, no diagnostico de plaga (no hay trampas ni sensor de hoja mojada).
+- Historia por tiempo: ventanas de 20 min agregadas en PostgreSQL (8 h para la prediccion, 14 dias para el benchmark), independientes de la frecuencia del hardware.
+- Filtro Z-Score contra sensores anomalos.
 - Recomendaciones con **aprobacion humana obligatoria** (firma `ENOL-TJ-402`) que generan ordenes de trabajo auditadas.
 - Benchmark en vivo contra el metodo de umbral estatico sin IA.
 
@@ -150,7 +162,7 @@ dotnet run --project backend\VitiSense.Api --urls "http://localhost:5000"
 | `DATABASE_URL` | Cadena `postgresql://...` (Supabase Session pooler o PostgreSQL de Render). Prioritaria. |
 | `SUPABASE_CONNECTION_STRING` / `SUPABASE_DB_PASSWORD` | Alternativas de conexion a Supabase. |
 | `DB_MAX_POOL_SIZE` | Tope del pool Npgsql en el pooler de Supabase (por defecto 10; el Session pooler admite 15 clientes). |
-| `GATEWAY_API_KEY` | Activa la validacion de `X-Gateway-ApiKey` en `/api/telemetria/nodo-live`. |
+| `GATEWAY_API_KEY` | Activa la validacion de `X-Gateway-ApiKey` en `/api/telemetria/nodo-live`. Activa en produccion: el puente debe ejecutarse con la misma clave en su entorno. |
 | `TELEMETRIA_UTC_OFFSET_HORAS` | Zona horaria de `fecha_hora` sin offset (por defecto `-4`). |
 
 Sin conexion configurada, el backend usa PostgreSQL local (`vitisense_db`, creada automaticamente) con datos de demo. En Supabase crea las tablas y migraciones aditivas al arrancar.
