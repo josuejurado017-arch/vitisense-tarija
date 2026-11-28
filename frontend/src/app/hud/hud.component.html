@@ -34,7 +34,7 @@
     </div>
 
     <!-- Cintas de Telemetria Global (Desktop) -->
-    <div class="kpi-ribbon" *ngIf="store.kpis(); let k">
+    <div class="kpi-ribbon" *ngIf="store.kpis(); let k" [class.kpi-ribbon-oculto]="vistaActual() === 'dashboard'">
       <div class="kpi-item">
         <span class="kpi-label">{{ i18n.t('kpi.gateway') }}</span>
         <span class="kpi-val emerald">{{ store.fincaActiva()?.gatewayAsignado || 'GW-01' }}</span>
@@ -56,6 +56,22 @@
         <span class="kpi-val" [class.warn]="k.insumosBajoStockMinimo > 0">{{ k.insumosBajoStockMinimo }}</span>
       </div>
     </div>
+
+    <!-- Conmutador principal Dashboard / Gemelo Digital 3D -->
+    <button type="button" class="btn-mode-toggle" *ngIf="vistaActual() === 'dashboard'" (click)="verGemelo3d()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+        <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+        <line x1="12" y1="22.08" x2="12" y2="12"></line>
+      </svg>
+      {{ i18n.t('dash.ver3d') }}
+    </button>
+    <button type="button" class="btn-mode-toggle back" *ngIf="vistaActual() === '3d'" (click)="volverDashboard()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 18 9 12 15 6"></polyline>
+      </svg>
+      {{ i18n.t('dash.volver') }}
+    </button>
 
     <!-- Controles de Idioma y Sesion -->
     <div class="topbar-right">
@@ -87,6 +103,9 @@
   <!-- Fila de Navegacion y Capas Termicas -->
   <div class="topbar-row-nav">
     <nav class="tactical-nav">
+      <button class="nav-btn" [class.active]="vistaActual() === 'dashboard' && store.vista() === null" (click)="verResumen()">
+        {{ i18n.t('nav.resumen') }}
+      </button>
       <button class="nav-btn" [class.active]="store.vista() === 'ordenes'" (click)="alternarVista('ordenes')">
         {{ i18n.t('nav.ordenes') }}
         <span class="nav-count" *ngIf="store.ordenesPendientes().length > 0">{{ store.ordenesPendientes().length }}</span>
@@ -113,7 +132,7 @@
       <button class="nav-btn" *ngIf="auth.canViewCosts()" [class.active]="store.vista() === 'impacto'" (click)="alternarVista('impacto')">
         {{ i18n.t('nav.impacto') }}
       </button>
-      <button class="nav-btn btn-view" (click)="centrarVistaGeneral()">
+      <button class="nav-btn btn-view" *ngIf="vistaActual() === '3d'" (click)="centrarVistaGeneral()">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
         </svg>
@@ -121,8 +140,8 @@
       </button>
     </nav>
 
-    <!-- Selector de Capas Termicas IDW -->
-    <div class="layer-selector">
+    <!-- Selector de Capas Termicas IDW (solo Gemelo 3D) -->
+    <div class="layer-selector" *ngIf="vistaActual() === '3d'">
       <button class="btn-layer" [class.active]="store.capa() === 'humedad'" (click)="cambiarCapa('humedad')">
         {{ i18n.t('layer.humedad') }}
       </button>
@@ -136,8 +155,20 @@
   </div>
 </header>
 
+<!-- SIMULACION MQ-2 DINAMICA DE LA FINCA ACTIVA (solo Gemelo 3D, solo Soporte) -->
+<aside class="twin-sim-panel glass-panel" *ngIf="vistaActual() === '3d' && auth.canSimulate() && store.nodoSeleccionado() === null && store.parcelaSeleccionada() === null">
+  <span class="lbl">{{ i18n.t('dash.simTitle') }}</span>
+  <button
+    type="button"
+    class="btn-fire-test"
+    [disabled]="!nodoPruebaIncendio()"
+    (click)="dispararIncendioPrueba()">
+    {{ etiquetaPruebaIncendio() }}
+  </button>
+</aside>
+
 <!-- LEYENDA FLOTANTE (Inferior Izquierda) -->
-<aside class="tactical-legend glass-panel" [class.hidden-mobile]="store.vista() !== null || store.nodoSeleccionado() !== null">
+<aside class="tactical-legend glass-panel" *ngIf="vistaActual() === '3d'" [class.hidden-mobile]="store.vista() !== null || store.nodoSeleccionado() !== null">
   <div class="legend-header">
     <span class="legend-title">{{ leyendaActual().titulo }}</span>
     <span class="legend-sub">{{ i18n.t('legend.sub') }}</span>
@@ -150,6 +181,7 @@
 </aside>
 
 <!-- TARJETA DE TELEMETRIA DE NODO SELECCIONADO -->
+<ng-container *ngIf="vistaActual() === '3d'">
 <aside class="telemetry-card glass-panel" *ngIf="store.nodoSeleccionado(); let n">
   <div class="sheet-handle"></div>
   <div class="panel-header">
@@ -265,6 +297,150 @@
     </ng-template>
   </div>
 </aside>
+</ng-container>
+
+<!-- ====================================================================== -->
+<!-- DASHBOARD OPERATIVO NETO (MODO POR DEFECTO)                            -->
+<!-- ====================================================================== -->
+<div class="dash-root" [class.dash-oculto]="vistaActual() === '3d'">
+  <!-- Tarjetas KPI superiores -->
+  <div class="dash-kpis">
+    <div class="dash-kpi">
+      <span class="lbl">{{ i18n.t('dash.kpiHumedad') }}</span>
+      <span class="dash-kpi-val font-mono" [class.warn]="(store.kpis()?.humedadSueloPromedioPct ?? 100) < 36">
+        {{ store.kpis() ? store.kpis()!.humedadSueloPromedioPct + '%' : '--' }}
+      </span>
+      <span class="subtext">{{ store.fincaActiva()?.nombre }}</span>
+    </div>
+    <div class="dash-kpi">
+      <span class="lbl">{{ i18n.t('dash.kpiMildiu') }}</span>
+      <ng-container *ngIf="riesgoMildiu(); let r; else sinRiesgo">
+        <span class="dash-kpi-val font-mono" [class.red]="r.pct >= 70" [class.warn]="r.pct >= 55 && r.pct < 70" [class.emerald]="r.pct < 55">{{ r.pct }}%</span>
+        <span class="subtext">{{ r.parcela }} · {{ r.plaga }}</span>
+      </ng-container>
+      <ng-template #sinRiesgo>
+        <span class="dash-kpi-val font-mono">--</span>
+        <span class="subtext">{{ i18n.t('dash.kpiMildiuNone') }}</span>
+      </ng-template>
+    </div>
+    <div class="dash-kpi">
+      <span class="lbl">{{ i18n.t('dash.kpiOrdenes') }}</span>
+      <span class="dash-kpi-val font-mono" [class.warn]="store.ordenesPendientes().length > 0">{{ store.ordenesPendientes().length }}</span>
+      <span class="subtext">{{ store.labores().length }} {{ i18n.t('dash.kpiLaboresReg') }}</span>
+    </div>
+    <div class="dash-kpi">
+      <span class="lbl">{{ i18n.t('dash.kpiNodos') }}</span>
+      <span class="dash-kpi-val font-mono emerald">{{ store.kpis() ? store.kpis()!.nodosActivos + '/' + store.kpis()!.totalNodos : '--' }}</span>
+      <span class="subtext" *ngIf="!auth.isOperario(); else bateriaOperario">
+        {{ i18n.t('dash.kpiStock') }}:
+        <span class="font-mono" [class.red]="(store.kpis()?.insumosBajoStockMinimo ?? 0) > 0">{{ store.kpis()?.insumosBajoStockMinimo ?? 0 }}</span>
+      </span>
+      <ng-template #bateriaOperario>
+        <span class="subtext">{{ i18n.t('kpi.battery') }}: {{ store.kpis()?.bateriaPromedioPct ?? '--' }}%</span>
+      </ng-template>
+    </div>
+  </div>
+
+  <div class="dash-grid">
+    <!-- Columna principal (68%): modulo activo de la barra de navegacion -->
+    <div class="dash-main">
+
+<!-- ====================================================================== -->
+<!-- RESUMEN OPERATIVO Y TRAZABILIDAD DE LOTES (PROBLEMATICA P2)            -->
+<!-- ====================================================================== -->
+<section class="modal-panel glass-panel" *ngIf="store.vista() === null">
+  <div class="panel-header">
+    <div>
+      <span class="badge-mini">{{ i18n.t('resumen.badge') }}</span>
+      <h2>{{ i18n.t('resumen.title') }}</h2>
+      <p class="subtext">{{ i18n.t('resumen.subtitle') }}</p>
+    </div>
+  </div>
+
+  <!-- Estado hidrico por cuartel (visible para todos los roles) -->
+  <div class="sub-header">
+    <span>{{ i18n.t('resumen.cuarteles') }}</span>
+  </div>
+  <div class="resumen-cuarteles">
+    <div class="resumen-cuartel" *ngFor="let hp of store.humedadParcelas(); trackBy: trackByHumedadParcela" [class.en-riesgo]="hp.enRiesgo">
+      <span class="lbl">{{ hp.parcela.variedadUva }} · {{ hp.parcela.hectareas }} ha</span>
+      <h4>{{ hp.parcela.nombre }}</h4>
+      <div class="resumen-cuartel-val font-mono" [class.warn]="hp.enRiesgo" [class.emerald]="!hp.enRiesgo">
+        {{ hp.humedadPct !== null ? hp.humedadPct.toFixed(1) + '%' : i18n.t('resumen.sinTelemetria') }}
+      </div>
+      <span class="subtext">{{ i18n.t('resumen.umbral') }} {{ hp.parcela.umbralHumedadMinPct }}%</span>
+    </div>
+  </div>
+
+  <!-- Trazabilidad lote -> cuartel -> microclima -> labores -> vendimia (Admin / Soporte) -->
+  <ng-container *ngIf="!auth.isOperario()">
+    <div class="sub-header" style="margin-top: 18px">
+      <span>{{ i18n.t('resumen.trazabilidad') }}</span>
+    </div>
+    <div class="empty-state" *ngIf="trazabilidadLotes().length === 0">
+      <p class="subtext">{{ i18n.t('resumen.sinLotes') }}</p>
+    </div>
+    <div class="table-scroll" *ngIf="trazabilidadLotes().length > 0">
+      <table class="tactical-table">
+        <thead>
+          <tr>
+            <th>{{ i18n.t('resumen.colLote') }}</th>
+            <th>{{ i18n.t('resumen.colCuartel') }}</th>
+            <th>{{ i18n.t('resumen.colFenologia') }}</th>
+            <th>BRIX</th>
+            <th>{{ i18n.t('resumen.colHumedad') }}</th>
+            <th>{{ i18n.t('resumen.colRiesgo') }}</th>
+            <th>{{ i18n.t('resumen.colLabores') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let t of trazabilidadLotes()">
+            <td class="font-mono">{{ t.lote.codigoLote }}</td>
+            <td>{{ t.lote.parcelaNombre }}<br><span class="subtext">{{ t.lote.variedadUva }}</span></td>
+            <td><span class="pill" [class.emerald-pill]="t.lote.estadoFenologico === 'ListoCosecha'">{{ i18n.tv(t.lote.estadoFenologico) }}</span></td>
+            <td class="font-mono">{{ t.lote.gradosBrixActuales.toFixed(1) }}</td>
+            <td class="font-mono">{{ t.humedadPct !== null ? t.humedadPct.toFixed(1) + '%' : '--' }}</td>
+            <td class="font-mono" [class.red]="(t.riesgoPct ?? 0) >= 70" [class.warn]="(t.riesgoPct ?? 0) >= 55 && (t.riesgoPct ?? 0) < 70">
+              {{ t.riesgoPct !== null ? t.riesgoPct + '%' : '--' }}
+            </td>
+            <td>
+              <span class="font-mono">{{ t.totalLabores }}</span>
+              <span class="subtext" *ngIf="t.ultimaLabor"><br>{{ t.ultimaLabor.tipoLabor }} · {{ formatearFecha(t.ultimaLabor.fechaUtc) }}</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </ng-container>
+
+  <!-- Bitacora reciente de labores (el resumen nunca muestra costos en Bs.) -->
+  <div class="sub-header" style="margin-top: 18px">
+    <span>{{ i18n.t('resumen.laboresRecientes') }}</span>
+  </div>
+  <div class="empty-state" *ngIf="store.labores().length === 0">
+    <p class="subtext">{{ i18n.t('resumen.sinLabores') }}</p>
+  </div>
+  <div class="table-scroll" *ngIf="store.labores().length > 0">
+    <table class="tactical-table">
+      <thead>
+        <tr>
+          <th>{{ i18n.t('resumen.colFecha') }}</th>
+          <th>{{ i18n.t('resumen.colCuartel') }}</th>
+          <th>{{ i18n.t('resumen.colTipo') }}</th>
+          <th>{{ i18n.t('resumen.colOperario') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let lb of store.labores().slice(0, 6)">
+          <td class="font-mono">{{ formatearFecha(lb.fechaUtc) }}</td>
+          <td>{{ lb.parcelaNombre }}</td>
+          <td>{{ lb.tipoLabor }}</td>
+          <td>{{ lb.operarioNombre }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
 
 <!-- ====================================================================== -->
 <!-- MODULO 3A: VISTA OPERATIVA SIMPLIFICADA (ORDENES DE TRABAJO — 2 TOQUES) -->
@@ -1913,6 +2089,67 @@
     </div>
   </div>
 </section>
+    </div>
+
+    <!-- Columna lateral (32%): acceso al Gemelo 3D, alertas y Gateway -->
+    <aside class="dash-side">
+      <div class="dash-card dash-twin">
+        <span class="badge-mini">{{ i18n.t('dash.twinBadge') }}</span>
+        <h3>{{ i18n.t('dash.twinTitle') }}</h3>
+        <p class="subtext">{{ store.fincaActiva()?.nombre }} · {{ store.fincaActiva()?.superficieHa }} ha · {{ store.nodosCampo().length }} {{ i18n.t('dash.twinNodes') }}</p>
+        <p class="subtext">{{ i18n.t('dash.twinDesc') }}</p>
+        <button type="button" class="btn-twin-open" (click)="verGemelo3d()">{{ i18n.t('dash.twinOpen') }}</button>
+      </div>
+
+      <div class="dash-card">
+        <div class="dash-card-head">
+          <h3>{{ i18n.t('dash.alertsTitle') }}</h3>
+          <span class="nav-count" *ngIf="store.alertas().length > 0">{{ store.alertas().length }}</span>
+        </div>
+        <p class="subtext" *ngIf="alertasRecientes().length === 0">{{ i18n.t('dash.alertsNone') }}</p>
+        <ul class="dash-alert-list" *ngIf="alertasRecientes().length > 0">
+          <li *ngFor="let a of alertasRecientes()" [class.fire]="a.tipoAlerta === 'IncendioFlooding'">
+            <div>
+              <span class="font-mono dash-alert-node">{{ a.nodoCodigo }}</span>
+              <span class="dash-alert-type">{{ etiquetaAlerta(a.tipoAlerta) }}</span>
+            </div>
+            <span class="subtext font-mono">{{ formatearFecha(a.fechaHoraUtc) }}</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="dash-card">
+        <div class="dash-card-head">
+          <h3>{{ i18n.t('dash.gatewayTitle') }}</h3>
+          <span class="font-mono emerald">{{ store.fincaActiva()?.gatewayAsignado || '--' }}</span>
+        </div>
+        <ng-container *ngIf="nodoGateway(); let gw; else sinGateway">
+          <div class="dash-gw-row">
+            <span class="lbl">{{ i18n.t('dash.gwEstado') }}</span>
+            <span class="font-mono" [class.emerald]="gw.estado === 'Activo'" [class.warn]="gw.estado !== 'Activo'">{{ i18n.tv(gw.estado) }}</span>
+          </div>
+          <div class="dash-gw-row">
+            <span class="lbl">{{ i18n.t('dash.gwNodos') }}</span>
+            <span class="font-mono">{{ store.kpis()?.nodosActivos ?? '--' }}/{{ store.kpis()?.totalNodos ?? '--' }}</span>
+          </div>
+          <div class="dash-gw-row">
+            <span class="lbl">{{ i18n.t('dash.gwBateria') }}</span>
+            <span class="font-mono" [class.warn]="(store.kpis()?.bateriaPromedioPct ?? 100) < 45">{{ store.kpis()?.bateriaPromedioPct ?? '--' }}%</span>
+          </div>
+          <div class="dash-gw-row">
+            <span class="lbl">{{ i18n.t('dash.gwRed') }}</span>
+            <span class="font-mono" [class.red]="store.nodosEnIncendio().length > 0" [class.emerald]="store.nodosEnIncendio().length === 0">
+              {{ store.nodosEnIncendio().length > 0 ? i18n.t('dash.gwFuego') : i18n.t('status.online') }}
+            </span>
+          </div>
+        </ng-container>
+        <ng-template #sinGateway>
+          <p class="subtext">{{ i18n.t('dash.gwNone') }}</p>
+        </ng-template>
+      </div>
+    </aside>
+  </div>
+</div>
 
 <!-- MODAL REPORTAR FALLA DE HARDWARE A SOPORTE VITISENSE -->
 <div class="modal-backdrop" *ngIf="mostrarModalSoporte()">

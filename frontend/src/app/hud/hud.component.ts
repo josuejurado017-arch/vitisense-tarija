@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, OnDestroy, computed, effect, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../core/api.service';
 import { AuthService } from '../core/auth.service';
@@ -7,7 +7,7 @@ import { I18nService } from '../core/i18n.service';
 import { LEYENDAS } from '../core/layout';
 import {
   CapaCalor, EstadoNodo, GatewayDiagnostico, GatewayDispositivo, Insumo,
-  LaborCreate, Lote, Nodo, NodoUpsert, Operario, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista
+  LaborCreate, Lote, Nodo, NodoUpsert, Operario, OrdenTrabajo, Parcela, PerfilTopografico, TicketSoporteHardware, Vista, nodoOperativo
 } from '../core/models';
 import { VitiStore } from '../core/store';
 import { codificarTrama } from '../core/trama';
@@ -32,6 +32,74 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   readonly subtabIa = signal<'prediccion' | 'benchmark' | 'etica'>('prediccion');
   readonly subtabInfra = signal<'gateways' | 'nodos' | 'tickets'>('gateways');
 
+  // Modo de interfaz: Dashboard Operativo (por defecto) o Gemelo Digital 3D a pantalla completa
+  readonly vistaActual = signal<'dashboard' | '3d'>('dashboard');
+
+  verGemelo3d(): void {
+    this.vistaActual.set('3d');
+    this.store.vistaGeneral();
+  }
+
+  volverDashboard(): void {
+    this.store.cerrarSeleccion();
+    this.vistaActual.set('dashboard');
+  }
+
+  /** Abre el Resumen / Trazabilidad de Lotes (modulo por defecto del dashboard). */
+  verResumen(): void {
+    this.store.vista.set(null);
+    this.vistaActual.set('dashboard');
+  }
+
+  // KPI: riesgo fungico maximo (Mildiu prioritario) de la ultima corrida del motor IA local
+  readonly riesgoMildiu = computed<{ pct: number; parcela: string; plaga: string } | null>(() => {
+    const preds = this.store.analisisIa()?.predicciones ?? [];
+    if (preds.length === 0) return null;
+    const mildiu = preds.filter(p => p.plagaObjetivo.toLowerCase().includes('mildiu'));
+    const base = mildiu.length > 0 ? mildiu : preds;
+    const max = base.reduce((a, b) => (b.indiceRiesgoFungicoPct > a.indiceRiesgoFungicoPct ? b : a));
+    return { pct: Math.round(max.indiceRiesgoFungicoPct), parcela: max.parcelaNombre, plaga: max.plagaObjetivo };
+  });
+
+  /** Nodo Gateway (nivel 0) de la finca activa: estado visible para todos los roles, sin IPs ni claves. */
+  readonly nodoGateway = computed<Nodo | null>(() => this.store.nodos().find(n => n.nivelCascada === 0) ?? null);
+
+  etiquetaAlerta(tipo: string): string {
+    const clave = 'alertType.' + tipo;
+    const texto = this.i18n.t(clave);
+    return texto === clave ? this.i18n.tv(tipo) : texto;
+  }
+
+  readonly alertasRecientes = computed(() =>
+    [...this.store.alertas()]
+      .sort((a, b) => b.fechaHoraUtc.localeCompare(a.fechaHoraUtc))
+      .slice(0, 6)
+  );
+
+  /**
+   * Trazabilidad P2: cada lote de vendimia enlazado con su cuartel, humedad actual medida por los
+   * nodos, riesgo fungico IA y la ultima labor registrada en ese cuartel (sin costos en Bs.).
+   */
+  readonly trazabilidadLotes = computed(() => {
+    const humedades = this.store.humedadParcelas();
+    const preds = this.store.analisisIa()?.predicciones ?? [];
+    const labores = this.store.labores();
+    return this.store.lotes().map(l => {
+      const laboresCuartel = labores
+        .filter(lb => lb.parcelaId === l.parcelaId)
+        .sort((a, b) => b.fechaUtc.localeCompare(a.fechaUtc));
+      const pred = preds.find(p => p.parcelaId === l.parcelaId);
+      const hum = humedades.find(h => h.parcela.id === l.parcelaId);
+      return {
+        lote: l,
+        humedadPct: hum ? hum.humedadPct : null,
+        riesgoPct: pred ? Math.round(pred.indiceRiesgoFungicoPct) : null,
+        totalLabores: laboresCuartel.length,
+        ultimaLabor: laboresCuartel[0] ?? null
+      };
+    });
+  });
+
   // Gestion Multi-Finca (Selector + Modal Nueva Finca)
   readonly mostrarModalFinca = signal(false);
   readonly guardandoFinca = signal(false);
@@ -42,6 +110,14 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   fincaPerfil: PerfilTopografico = 'ValleEnL';
 
   constructor() {
+    // Al seleccionar un nodo o cuartel (desde un modulo o el arbol ESP-NOW) se abre el Gemelo 3D
+    effect(() => {
+      const nodo = this.store.nodoSeleccionadoId();
+      const parcela = this.store.parcelaSeleccionadaId();
+      if ((nodo !== null || parcela !== null) && untracked(this.vistaActual) === 'dashboard') {
+        this.vistaActual.set('3d');
+      }
+    });
     // Sincronizar selects de parcela cuando cambia la finca activa
     effect(() => {
       const parcelas = this.store.parcelas();
@@ -345,7 +421,14 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   }
 
   alternarVista(vista: Vista): void {
-    this.store.alternarVista(vista);
+    if (this.vistaActual() === '3d') {
+      // Desde el Gemelo 3D, la navegacion siempre abre el modulo en el dashboard
+      this.store.cerrarSeleccion();
+      this.store.vista.set(vista);
+      this.vistaActual.set('dashboard');
+    } else {
+      this.store.alternarVista(vista);
+    }
     if (this.store.vista() === 'ia' && !this.store.analisisIa()) {
       void this.store.refrescarIa();
     }
@@ -375,7 +458,7 @@ export class HudComponent implements AfterViewInit, OnDestroy {
    */
   readonly nodoPruebaIncendio = computed<Nodo | null>(() =>
     this.store.nodosCampo()
-      .filter(n => n.tieneSensorHumoMq2)
+      .filter(n => n.tieneSensorHumoMq2 && nodoOperativo(n))
       .sort((a, b) => a.codigoNodo.localeCompare(b.codigoNodo, undefined, { numeric: true }))[0] ?? null
   );
 
