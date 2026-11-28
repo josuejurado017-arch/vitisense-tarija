@@ -112,6 +112,27 @@ var localConfigConn = builder.Configuration.GetConnectionString("LocalPostgresCo
 
 var envSupabasePassword = Environment.GetEnvironmentVariable("SUPABASE_DB_PASSWORD");
 var envSupabaseConn = Environment.GetEnvironmentVariable("SUPABASE_CONNECTION_STRING");
+// Render / Heroku exponen DATABASE_URL en formato URI (postgres://user:pass@host:port/db)
+if (string.IsNullOrWhiteSpace(envSupabaseConn))
+{
+    envSupabaseConn = Environment.GetEnvironmentVariable("DATABASE_URL");
+}
+if (!string.IsNullOrWhiteSpace(envSupabaseConn) &&
+    (envSupabaseConn.StartsWith("postgres://") || envSupabaseConn.StartsWith("postgresql://")))
+{
+    var uri = new Uri(envSupabaseConn);
+    var credenciales = uri.UserInfo.Split(':', 2);
+    var uriBuilder = new NpgsqlConnectionStringBuilder
+    {
+        Host = uri.Host,
+        Port = uri.Port > 0 ? uri.Port : 5432,
+        Database = uri.AbsolutePath.TrimStart('/'),
+        Username = Uri.UnescapeDataString(credenciales[0]),
+        Password = credenciales.Length > 1 ? Uri.UnescapeDataString(credenciales[1]) : "",
+        SslMode = uri.Host.Contains('.') ? SslMode.Require : SslMode.Prefer
+    };
+    envSupabaseConn = uriBuilder.ConnectionString;
+}
 
 string resolvedConnectionString;
 
